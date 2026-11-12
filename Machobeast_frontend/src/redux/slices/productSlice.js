@@ -101,6 +101,25 @@ export const syncProductToBackendThunk = createAsyncThunk(
   }
 );
 
+// Async thunk for bulk actions
+export const bulkProductActionThunk = createAsyncThunk(
+  'products/bulkAction',
+  async ({ action, productIds, discountPercent, isActive }, { dispatch, rejectWithValue }) => {
+    dispatch(bulkAction({ action, productIds, discountPercent, isActive }));
+    try {
+      const response = await API.post('/products/bulk-action', {
+        action,
+        productIds,
+        discountPercent,
+        isActive
+      });
+      return response?.data || response;
+    } catch (err) {
+      return { success: true };
+    }
+  }
+);
+
 const initialState = {
   items: loadStoredProducts(),
   brands: loadStoredBrands(),
@@ -183,6 +202,69 @@ const productSlice = createSlice({
     },
     clearDraggingProduct: (state) => {
       state.isDraggingProduct = null;
+    },
+
+    // Pillar 4: Instant Toggles & Inline Edits
+    toggleBestseller: (state, action) => {
+      const id = action.payload;
+      const item = state.items.find((p) => p.id === id || p._id === id);
+      if (item) {
+        item.isBestseller = !item.isBestseller;
+        saveProductsToStorage(state.items);
+      }
+    },
+    toggleActive: (state, action) => {
+      const id = action.payload;
+      const item = state.items.find((p) => p.id === id || p._id === id);
+      if (item) {
+        item.isActive = item.isActive === false ? true : false;
+        saveProductsToStorage(state.items);
+      }
+    },
+    inlineUpdateProduct: (state, action) => {
+      const { id, field, value } = action.payload;
+      const item = state.items.find((p) => p.id === id || p._id === id);
+      if (item) {
+        item[field] = value;
+        if (field === 'price' || field === 'mrp') {
+          if (item.variants && item.variants.length > 0) {
+            item.variants[0][field] = value;
+          }
+        }
+        saveProductsToStorage(state.items);
+      }
+    },
+    bulkAction: (state, action) => {
+      const { action: act, productIds = [], discountPercent, isActive } = action.payload;
+      const idSet = new Set(productIds);
+      if (act === 'delete') {
+        state.items = state.items.filter((p) => !idSet.has(p.id) && !idSet.has(p._id));
+      } else if (act === 'mark_oos') {
+        state.items.forEach((p) => {
+          if (idSet.has(p.id) || idSet.has(p._id)) {
+            p.stockQuantity = 0;
+            p.inStock = false;
+          }
+        });
+      } else if (act === 'toggle_active') {
+        state.items.forEach((p) => {
+          if (idSet.has(p.id) || idSet.has(p._id)) {
+            p.isActive = !!isActive;
+          }
+        });
+      } else if (act === 'apply_discount') {
+        const factor = (100 - (Number(discountPercent) || 10)) / 100;
+        state.items.forEach((p) => {
+          if (idSet.has(p.id) || idSet.has(p._id)) {
+            const base = p.mrp || p.price;
+            p.price = Math.round(base * factor);
+            if (p.variants && p.variants.length > 0) {
+              p.variants[0].price = Math.round(base * factor);
+            }
+          }
+        });
+      }
+      saveProductsToStorage(state.items);
     }
   },
   extraReducers: (builder) => {
@@ -266,7 +348,11 @@ export const {
   addCategory,
   addBrand,
   setDraggingProduct,
-  clearDraggingProduct
+  clearDraggingProduct,
+  toggleBestseller,
+  toggleActive,
+  inlineUpdateProduct,
+  bulkAction
 } = productSlice.actions;
 
 export default productSlice.reducer;

@@ -13,6 +13,10 @@ const variantSchema = new mongoose.Schema(
 
 const productSchema = new mongoose.Schema(
   {
+    id: {
+      type: String,
+      index: true
+    },
     name: {
       type: String,
       required: [true, 'Product name is required'],
@@ -61,6 +65,10 @@ const productSchema = new mongoose.Schema(
       default: false
     },
     inStock: {
+      type: Boolean,
+      default: true
+    },
+    isActive: {
       type: Boolean,
       default: true
     },

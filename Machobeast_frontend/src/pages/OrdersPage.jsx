@@ -170,7 +170,12 @@ export const OrdersPage = () => {
                           </h3>
                         </div>
                         <p className="text-xs text-gray-500 mt-0.5">
-                          Paid via {order.paymentMethod} • Shipped with MachoBeast Express Logistics
+                          Paid via {order.paymentMethod} • Courier: <span className="font-semibold text-slate-800">{order.courierPartner || 'MachoBeast Express Logistics'}</span>
+                          {order.trackingNumber && (
+                            <span className="ml-1.5 inline-block bg-amber-50 text-amber-800 px-1.5 py-0.5 rounded font-mono font-bold text-[10px] border border-amber-200">
+                              AWB: {order.trackingNumber}
+                            </span>
+                          )}
                         </p>
                       </div>
 

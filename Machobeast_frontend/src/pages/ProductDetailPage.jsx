@@ -47,6 +47,8 @@ export const ProductDetailPage = () => {
     return allProducts.find((p) => p.id === id || p._id === id) || getProductById(id);
   }, [id, allProducts]);
 
+  const isOutOfStock = product?.inStock === false || (product?.stockQuantity !== undefined && product?.stockQuantity <= 0);
+
   // Active variant state
   const variants = useMemo(() => {
     if (product?.variants && product.variants.length > 0) {
@@ -546,25 +548,43 @@ export const ProductDetailPage = () => {
                   </span>
                 </div>
 
+                {/* Out of Stock Banner */}
+                {isOutOfStock && (
+                  <div className="mb-4 bg-red-50 border border-red-200 rounded-xl p-3.5 flex items-center gap-3 text-red-700">
+                    <AlertCircle className="w-5 h-5 shrink-0 text-red-500" />
+                    <div>
+                      <p className="font-black text-xs uppercase tracking-wide text-red-800">Currently Unavailable</p>
+                      <p className="text-[11px] text-red-600 mt-0.5">We don't know when or if this item will be back in stock.</p>
+                    </div>
+                  </div>
+                )}
+
                 {/* Big Buttons: Add to Cart (Amber/Gold) & Buy Now (Black) */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                   <button
                     type="button"
+                    disabled={isOutOfStock}
                     onClick={handleAddToCart}
-                    className="w-full bg-amber-400 hover:bg-amber-500 text-slate-950 font-black text-sm uppercase tracking-wider py-4 px-6 rounded-xl flex items-center justify-center gap-2 shadow-md hover:shadow-lg transition-all active:scale-[0.99]"
+                    className={`w-full font-black text-sm uppercase tracking-wider py-4 px-6 rounded-xl flex items-center justify-center gap-2 shadow-md transition-all ${
+                      isOutOfStock
+                        ? 'bg-gray-100 text-gray-400 border border-gray-200 cursor-not-allowed opacity-75 sm:col-span-2'
+                        : 'bg-amber-400 hover:bg-amber-500 text-slate-950 hover:shadow-lg active:scale-[0.99] cursor-pointer'
+                    }`}
                   >
                     <ShoppingCart className="w-5 h-5 stroke-[2.5]" />
-                    <span>Add to Cart</span>
+                    <span>{isOutOfStock ? 'Currently Unavailable' : 'Add to Cart'}</span>
                   </button>
 
-                  <button
-                    type="button"
-                    onClick={handleBuyNow}
-                    className="w-full bg-black hover:bg-slate-900 text-amber-400 font-black text-sm uppercase tracking-wider py-4 px-6 rounded-xl flex items-center justify-center gap-2 shadow-md hover:shadow-lg transition-all active:scale-[0.99]"
-                  >
-                    <Zap className="w-5 h-5 fill-amber-400 text-amber-400" />
-                    <span>Buy Now</span>
-                  </button>
+                  {!isOutOfStock && (
+                    <button
+                      type="button"
+                      onClick={handleBuyNow}
+                      className="w-full bg-black hover:bg-slate-900 text-amber-400 font-black text-sm uppercase tracking-wider py-4 px-6 rounded-xl flex items-center justify-center gap-2 shadow-md hover:shadow-lg transition-all active:scale-[0.99] cursor-pointer"
+                    >
+                      <Zap className="w-5 h-5 fill-amber-400 text-amber-400" />
+                      <span>Buy Now</span>
+                    </button>
+                  )}
                 </div>
               </div>
 

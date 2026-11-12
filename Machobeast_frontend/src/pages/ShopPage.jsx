@@ -40,8 +40,8 @@ export const ShopPage = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const { items: allProducts, brands, categories } = useSelector((state) => state.products);
 
-  const getProductsByCategory = (catId) => allProducts.filter((p) => p.category === catId);
-  const getProductsByBrand = (brandId) => allProducts.filter((p) => p.brand === brandId);
+  const getProductsByCategory = (catId) => allProducts.filter((p) => p.category === catId && p.isActive !== false);
+  const getProductsByBrand = (brandId) => allProducts.filter((p) => p.brand === brandId && p.isActive !== false);
 
   // URL Query Parameters
   const urlCategory = searchParams.get('category');
@@ -195,7 +195,7 @@ export const ShopPage = () => {
 
   // Filtered and Sorted Products computation
   const filteredProducts = useMemo(() => {
-    let result = [...allProducts];
+    let result = allProducts.filter((p) => p.isActive !== false);
 
     // Search query filter (matches name, description, brand, category with hyphen/space tolerance)
     if (searchQuery && searchQuery.trim()) {

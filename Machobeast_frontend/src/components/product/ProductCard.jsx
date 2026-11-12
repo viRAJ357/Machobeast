@@ -29,6 +29,8 @@ export const ProductCard = ({ product }) => {
   const [added, setAdded] = useState(false);
   const [isThisDragging, setIsThisDragging] = useState(false);
 
+  const isOutOfStock = product?.inStock === false || (product?.stockQuantity !== undefined && product?.stockQuantity <= 0);
+
   const discountPercent = Math.round(
     ((selectedVariant.mrp - selectedVariant.price) / selectedVariant.mrp) * 100
   );
@@ -196,12 +198,18 @@ export const ProductCard = ({ product }) => {
             M.R.P.: <span className="line-through">₹{selectedVariant.mrp.toLocaleString('en-IN')}</span>
           </div>
 
-          {/* MachoPrime Delivery Line (Hidden on extra small screens for cleaner card height) */}
-          <div className="mt-1.5 sm:mt-2 text-[11px] sm:text-xs text-gray-900 leading-tight">
-            <div className="flex items-center gap-1">
-              <span className="text-amber-600 font-black italic text-[11px] sm:text-xs">⚡ MachoPrime</span>
-              <span className="font-bold text-[10px] sm:text-xs">Tomorrow</span>
-            </div>
+          {/* MachoPrime Delivery Line or Out of Stock Tag */}
+          <div className="mt-1.5 sm:mt-2 text-[11px] sm:text-xs leading-tight">
+            {isOutOfStock ? (
+              <span className="text-red-600 font-bold text-[10px] sm:text-[11px] bg-red-50 px-1.5 py-0.5 rounded border border-red-200 inline-block">
+                Currently Unavailable
+              </span>
+            ) : (
+              <div className="flex items-center gap-1 text-gray-900">
+                <span className="text-amber-600 font-black italic text-[11px] sm:text-xs">⚡ MachoPrime</span>
+                <span className="font-bold text-[10px] sm:text-xs">Tomorrow</span>
+              </div>
+            )}
           </div>
 
           {/* Variant Selector Dropdown if variants exist */}
@@ -230,13 +238,18 @@ export const ProductCard = ({ product }) => {
         <div className="mt-2.5 sm:mt-3 pt-1 sm:pt-2 space-y-1.5">
           <button
             onClick={handleAddToCart}
-            className={`w-full py-1.5 sm:py-2 px-2.5 sm:px-3 rounded-full text-[11px] sm:text-xs font-semibold shadow-xs transition-all flex items-center justify-center gap-1 border cursor-pointer active:scale-95 ${
-              added
-                ? 'bg-emerald-600 text-white border-emerald-700'
-                : 'bg-[#ffd814] hover:bg-[#f7ca00] text-slate-900 border-[#fcd200]'
+            disabled={isOutOfStock}
+            className={`w-full py-1.5 sm:py-2 px-2.5 sm:px-3 rounded-full text-[11px] sm:text-xs font-semibold shadow-xs transition-all flex items-center justify-center gap-1 border ${
+              isOutOfStock
+                ? 'bg-gray-100 text-gray-400 border-gray-200 cursor-not-allowed opacity-75'
+                : added
+                ? 'bg-emerald-600 text-white border-emerald-700 cursor-pointer active:scale-95'
+                : 'bg-[#ffd814] hover:bg-[#f7ca00] text-slate-900 border-[#fcd200] cursor-pointer active:scale-95'
             }`}
           >
-            {added ? (
+            {isOutOfStock ? (
+              'Currently Unavailable'
+            ) : added ? (
               <>
                 <Check className="w-3.5 h-3.5 stroke-[3]" /> Added
               </>
@@ -245,12 +258,14 @@ export const ProductCard = ({ product }) => {
             )}
           </button>
 
-          <button
-            onClick={handleBuyNow}
-            className="w-full py-1.5 sm:py-2 px-2.5 sm:px-3 rounded-full text-[11px] sm:text-xs font-semibold bg-[#ffa41c] hover:bg-[#fa8900] text-slate-900 border border-[#ff8f00] shadow-xs transition-all flex items-center justify-center gap-1 cursor-pointer active:scale-95"
-          >
-            <Zap className="w-3 h-3 sm:w-3.5 sm:h-3.5 fill-current" /> Buy Now
-          </button>
+          {!isOutOfStock && (
+            <button
+              onClick={handleBuyNow}
+              className="w-full py-1.5 sm:py-2 px-2.5 sm:px-3 rounded-full text-[11px] sm:text-xs font-semibold bg-[#ffa41c] hover:bg-[#fa8900] text-slate-900 border border-[#ff8f00] shadow-xs transition-all flex items-center justify-center gap-1 cursor-pointer active:scale-95"
+            >
+              <Zap className="w-3 h-3 sm:w-3.5 sm:h-3.5 fill-current" /> Buy Now
+            </button>
+          )}
         </div>
       </div>
     </div>

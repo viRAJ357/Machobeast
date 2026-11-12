@@ -253,3 +253,205 @@ export const getAllOrders = async (req, res, next) => {
     next(error);
   }
 };
+
+// @desc    Get admin dashboard analytics & stats
+// @route   GET /api/v1/orders/admin/stats
+// @access  Admin
+export const getAdminDashboardStats = async (req, res, next) => {
+  try {
+    const now = new Date();
+    const thirtyDaysAgo = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
+    const sevenDaysAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+    const startOfThisMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+    const startOfLastMonth = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+    const endOfLastMonth = new Date(now.getFullYear(), now.getMonth(), 0, 23, 59, 59);
+
+    // 1. Overall revenue & order stats
+    const overallStats = await Order.aggregate([
+      {
+        $group: {
+          _id: null,
+          totalRevenue: { $sum: { $cond: [{ $ne: ['$orderStatus', 'Cancelled'] }, '$totalAmount', 0] } },
+          totalOrders: { $sum: 1 },
+          deliveredOrders: { $sum: { $cond: [{ $eq: ['$orderStatus', 'Delivered'] }, 1, 0] } },
+          pendingOrders: { $sum: { $cond: [{ $in: ['$orderStatus', ['Confirmed', 'Processing']] }, 1, 0] } },
+          shippedOrders: { $sum: { $cond: [{ $eq: ['$orderStatus', 'Shipped'] }, 1, 0] } },
+          cancelledOrders: { $sum: { $cond: [{ $eq: ['$orderStatus', 'Cancelled'] }, 1, 0] } }
+        }
+      }
+    ]);
+
+    // 2. This month vs last month revenue
+    const thisMonthRevenue = await Order.aggregate([
+      { $match: { createdAt: { $gte: startOfThisMonth }, orderStatus: { $ne: 'Cancelled' } } },
+      { $group: { _id: null, revenue: { $sum: '$totalAmount' }, orders: { $sum: 1 } } }
+    ]);
+    const lastMonthRevenue = await Order.aggregate([
+      { $match: { createdAt: { $gte: startOfLastMonth, $lte: endOfLastMonth }, orderStatus: { $ne: 'Cancelled' } } },
+      { $group: { _id: null, revenue: { $sum: '$totalAmount' }, orders: { $sum: 1 } } }
+    ]);
+
+    // 3. Payment split
+    const paymentSplit = await Order.aggregate([
+      { $match: { orderStatus: { $ne: 'Cancelled' } } },
+      {
+        $group: {
+          _id: '$paymentMethod',
+          count: { $sum: 1 },
+          revenue: { $sum: '$totalAmount' }
+        }
+      }
+    ]);
+
+    // 4. Daily sales for last 30 days
+    const dailySales = await Order.aggregate([
+      { $match: { createdAt: { $gte: thirtyDaysAgo }, orderStatus: { $ne: 'Cancelled' } } },
+      {
+        $group: {
+          _id: {
+            year: { $year: '$createdAt' },
+            month: { $month: '$createdAt' },
+            day: { $dayOfMonth: '$createdAt' }
+          },
+          revenue: { $sum: '$totalAmount' },
+          orders: { $sum: 1 }
+        }
+      },
+      { $sort: { '_id.year': 1, '_id.month': 1, '_id.day': 1 } }
+    ]);
+
+    // 5. Top products by revenue (from orderItems)
+    const topProducts = await Order.aggregate([
+      { $match: { orderStatus: { $ne: 'Cancelled' } } },
+      { $unwind: '$orderItems' },
+      {
+        $group: {
+          _id: { name: '$orderItems.name', productId: '$orderItems.productId' },
+          unitsSold: { $sum: '$orderItems.quantity' },
+          revenue: { $sum: { $multiply: ['$orderItems.price', '$orderItems.quantity'] } }
+        }
+      },
+      { $sort: { revenue: -1 } },
+      { $limit: 10 }
+    ]);
+
+    // 6. Top brands by revenue
+    const topBrands = await Order.aggregate([
+      { $match: { orderStatus: { $ne: 'Cancelled' } } },
+      { $unwind: '$orderItems' },
+      {
+        $lookup: {
+          from: 'products',
+          let: { pId: '$orderItems.productId' },
+          pipeline: [
+            { $match: { $expr: { $or: [
+              { $eq: ['$id', '$$pId'] },
+              { $eq: [{ $toString: '$_id' }, '$$pId'] }
+            ] } } },
+            { $project: { brand: 1 } }
+          ],
+          as: 'productInfo'
+        }
+      },
+      { $addFields: { brand: { $ifNull: [{ $arrayElemAt: ['$productInfo.brand', 0] }, 'Unknown'] } } },
+      {
+        $group: {
+          _id: '$brand',
+          unitsSold: { $sum: '$orderItems.quantity' },
+          revenue: { $sum: { $multiply: ['$orderItems.price', '$orderItems.quantity'] } }
+        }
+      },
+      { $sort: { revenue: -1 } },
+      { $limit: 8 }
+    ]);
+
+    const stats = overallStats[0] || { totalRevenue: 0, totalOrders: 0, deliveredOrders: 0, pendingOrders: 0, shippedOrders: 0, cancelledOrders: 0 };
+    const thisMonth = thisMonthRevenue[0] || { revenue: 0, orders: 0 };
+    const lastMonth = lastMonthRevenue[0] || { revenue: 0, orders: 0 };
+    const aov = stats.totalOrders > 0 ? Math.round(stats.totalRevenue / stats.totalOrders) : 0;
+
+    return res.status(200).json({
+      success: true,
+      data: {
+        totalRevenue: stats.totalRevenue,
+        totalOrders: stats.totalOrders,
+        deliveredOrders: stats.deliveredOrders,
+        pendingOrders: stats.pendingOrders,
+        shippedOrders: stats.shippedOrders,
+        cancelledOrders: stats.cancelledOrders,
+        aov,
+        thisMonthRevenue: thisMonth.revenue,
+        thisMonthOrders: thisMonth.orders,
+        lastMonthRevenue: lastMonth.revenue,
+        lastMonthOrders: lastMonth.orders,
+        revenueGrowth: lastMonth.revenue > 0 ? Math.round(((thisMonth.revenue - lastMonth.revenue) / lastMonth.revenue) * 100) : null,
+        paymentSplit,
+        dailySales: dailySales.map((d) => ({
+          date: `${d._id.year}-${String(d._id.month).padStart(2, '0')}-${String(d._id.day).padStart(2, '0')}`,
+          revenue: d.revenue,
+          orders: d.orders
+        })),
+        topProducts: topProducts.map((p) => ({
+          name: p._id.name,
+          productId: p._id.productId,
+          unitsSold: p.unitsSold,
+          revenue: p.revenue
+        })),
+        topBrands: topBrands.map((b) => ({
+          brand: b._id,
+          unitsSold: b.unitsSold,
+          revenue: b.revenue
+        }))
+      }
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// @desc    Update order fulfillment status, courier partner & tracking number (Admin)
+// @route   PATCH /api/v1/orders/:id/status
+// @access  Admin
+export const updateOrderStatusAndTracking = async (req, res, next) => {
+  try {
+    const { orderStatus, courierPartner, trackingNumber } = req.body;
+    const rawId = req.params.id;
+    const isMongoId = mongoose.Types.ObjectId.isValid(rawId) && /^[0-9a-fA-F]{24}$/.test(String(rawId));
+    const order = isMongoId
+      ? await Order.findById(rawId)
+      : await Order.findOne({ orderId: rawId });
+
+    if (!order) {
+      return res.status(404).json({ success: false, message: 'Order not found' });
+    }
+
+    if (orderStatus) {
+      order.orderStatus = orderStatus;
+      if (orderStatus === 'Shipped' && !order.shippedAt) {
+        order.shippedAt = new Date();
+      }
+      if (orderStatus === 'Delivered') {
+        if (!order.deliveredAt) order.deliveredAt = new Date();
+        order.isPaid = true;
+        if (!order.paidAt) order.paidAt = new Date();
+      }
+    }
+
+    if (courierPartner !== undefined) {
+      order.courierPartner = courierPartner;
+    }
+    if (trackingNumber !== undefined) {
+      order.trackingNumber = trackingNumber;
+    }
+
+    await order.save();
+
+    return res.status(200).json({
+      success: true,
+      data: order,
+      message: 'Order status & tracking updated successfully'
+    });
+  } catch (error) {
+    next(error);
+  }
+};

@@ -106,6 +106,17 @@ const orderSchema = new mongoose.Schema(
       enum: ['Pending', 'Confirmed', 'Processing', 'Shipped', 'Delivered', 'Cancelled'],
       default: 'Confirmed'
     },
+    trackingNumber: {
+      type: String,
+      default: ''
+    },
+    courierPartner: {
+      type: String,
+      default: 'Blue Dart Express'
+    },
+    shippedAt: {
+      type: Date
+    },
     deliveredAt: {
       type: Date
     }

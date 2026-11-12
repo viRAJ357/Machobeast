@@ -4,7 +4,9 @@ import {
   verifyRazorpayPayment,
   createCodOrder,
   getAllOrders,
-  getMyOrders
+  getMyOrders,
+  getAdminDashboardStats,
+  updateOrderStatusAndTracking
 } from '../controllers/order.controller.js';
 import { protect, optionalProtect, admin } from '../middlewares/auth.middleware.js';
 
@@ -18,7 +20,10 @@ router.post('/cod', optionalProtect, createCodOrder);
 // Authenticated user order history
 router.get('/my-orders', protect, getMyOrders);
 
-// Admin-only route
+// Admin-only routes
+router.get('/admin/stats', protect, admin, getAdminDashboardStats);
+router.patch('/:id/status', protect, admin, updateOrderStatusAndTracking);
+router.put('/:id/status', protect, admin, updateOrderStatusAndTracking);
 router.get('/', protect, admin, getAllOrders);
 
 export default router;

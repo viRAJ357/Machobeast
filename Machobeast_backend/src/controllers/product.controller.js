@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import { Product } from '../models/product.model.js';
 import { ApiError } from '../utils/apiError.js';
 import { ApiResponse } from '../utils/apiResponse.js';
@@ -90,7 +91,15 @@ export const getCategories = async (req, res, next) => {
 // @access  Public
 export const getProductById = async (req, res, next) => {
   try {
-    const product = await Product.findById(req.params.id);
+    const rawId = req.params.id;
+    const isMongoId = mongoose.Types.ObjectId.isValid(rawId) && /^[0-9a-fA-F]{24}$/.test(String(rawId));
+    let product;
+    if (isMongoId) {
+      product = await Product.findById(rawId);
+    }
+    if (!product) {
+      product = await Product.findOne({ id: rawId });
+    }
     if (!product) {
       return next(new ApiError(404, 'Product not found'));
     }
@@ -124,6 +133,7 @@ export const createProduct = async (req, res, next) => {
     }
 
     const product = await Product.create({
+      id: req.body.id || `mb-prod-${Date.now()}`,
       name,
       brand,
       category,
@@ -133,6 +143,7 @@ export const createProduct = async (req, res, next) => {
       mrp: Number(mrp) || Number(price),
       isVeg: isVeg !== false,
       isBestseller: !!isBestseller,
+      isActive: req.body.isActive !== false,
       stockQuantity: Number(stockQuantity) || 50,
       variants: variants && variants.length > 0 ? variants : [
         {
@@ -156,10 +167,21 @@ export const createProduct = async (req, res, next) => {
 // @access  Admin
 export const updateProduct = async (req, res, next) => {
   try {
-    const product = await Product.findByIdAndUpdate(req.params.id, req.body, {
-      new: true,
-      runValidators: true
-    });
+    const rawId = req.params.id;
+    const isMongoId = mongoose.Types.ObjectId.isValid(rawId) && /^[0-9a-fA-F]{24}$/.test(String(rawId));
+    
+    let product;
+    if (isMongoId) {
+      product = await Product.findByIdAndUpdate(rawId, req.body, {
+        new: true,
+        runValidators: true
+      });
+    } else {
+      product = await Product.findOneAndUpdate({ id: rawId }, req.body, {
+        new: true,
+        runValidators: true
+      });
+    }
 
     if (!product) {
       return next(new ApiError(404, 'Product not found'));
@@ -176,12 +198,114 @@ export const updateProduct = async (req, res, next) => {
 // @access  Admin
 export const deleteProduct = async (req, res, next) => {
   try {
-    const product = await Product.findByIdAndDelete(req.params.id);
+    const rawId = req.params.id;
+    const isMongoId = mongoose.Types.ObjectId.isValid(rawId) && /^[0-9a-fA-F]{24}$/.test(String(rawId));
+
+    let product;
+    if (isMongoId) {
+      product = await Product.findByIdAndDelete(rawId);
+    } else {
+      product = await Product.findOneAndDelete({ id: rawId });
+    }
+
     if (!product) {
       return next(new ApiError(404, 'Product not found'));
     }
 
     return res.status(200).json(new ApiResponse(200, null, 'Product deleted successfully'));
+  } catch (error) {
+    next(error);
+  }
+};
+
+// @desc    Quick stock update (Admin)
+// @route   PATCH /api/v1/products/:id/stock
+// @access  Admin
+export const updateStockQuantity = async (req, res, next) => {
+  try {
+    const { stockQuantity, delta } = req.body;
+    let update;
+    if (typeof delta === 'number') {
+      update = { $inc: { stockQuantity: delta } };
+    } else if (typeof stockQuantity === 'number') {
+      update = { $set: { stockQuantity: Math.max(0, stockQuantity), inStock: stockQuantity > 0 } };
+    } else {
+      return next(new ApiError(400, 'Provide stockQuantity or delta'));
+    }
+
+    const product = await Product.findByIdAndUpdate(req.params.id, update, { new: true });
+    if (!product) return next(new ApiError(404, 'Product not found'));
+
+    // Auto-toggle inStock based on new quantity
+    if (product.stockQuantity <= 0 && product.inStock) {
+      product.inStock = false;
+      await product.save();
+    } else if (product.stockQuantity > 0 && !product.inStock) {
+      product.inStock = true;
+      await product.save();
+    }
+
+    return res.status(200).json(new ApiResponse(200, { _id: product._id, stockQuantity: product.stockQuantity, inStock: product.inStock }, 'Stock updated'));
+  } catch (error) {
+    next(error);
+  }
+};
+
+// @desc    Bulk product actions (mark OOS, discount %, delete, toggle active)
+// @route   POST /api/v1/products/bulk-action
+// @access  Admin
+export const bulkProductAction = async (req, res, next) => {
+  try {
+    const { action, productIds, discountPercent, isActive } = req.body;
+    if (!Array.isArray(productIds) || productIds.length === 0) {
+      return next(new ApiError(400, 'Product IDs array required'));
+    }
+
+    const validMongoIds = productIds.filter((id) => mongoose.Types.ObjectId.isValid(id) && /^[0-9a-fA-F]{24}$/.test(String(id)));
+    const idFilter = {
+      $or: [
+        ...(validMongoIds.length > 0 ? [{ _id: { $in: validMongoIds } }] : []),
+        { id: { $in: productIds } }
+      ]
+    };
+
+    if (action === 'delete') {
+      await Product.deleteMany(idFilter);
+      return res.status(200).json(new ApiResponse(200, null, `${productIds.length} products deleted successfully`));
+    }
+
+    if (action === 'mark_oos') {
+      await Product.updateMany(idFilter, { $set: { stockQuantity: 0, inStock: false } });
+      return res.status(200).json(new ApiResponse(200, null, `${productIds.length} products marked Out of Stock`));
+    }
+
+    if (action === 'toggle_active') {
+      await Product.updateMany(idFilter, { $set: { isActive: !!isActive } });
+      return res.status(200).json(new ApiResponse(200, null, `${productIds.length} products ${isActive ? 'activated' : 'hidden'}`));
+    }
+
+    if (action === 'apply_discount') {
+      const pct = Math.min(90, Math.max(1, Number(discountPercent) || 10));
+      const factor = (100 - pct) / 100;
+      const prods = await Product.find(idFilter);
+      for (const p of prods) {
+        if (p.mrp) {
+          p.price = Math.round(p.mrp * factor);
+        } else if (p.price) {
+          p.price = Math.round(p.price * factor);
+        }
+        if (p.variants && p.variants.length > 0) {
+          p.variants.forEach((v) => {
+            if (v.mrp) v.price = Math.round(v.mrp * factor);
+            else if (v.price) v.price = Math.round(v.price * factor);
+          });
+        }
+        await p.save();
+      }
+      return res.status(200).json(new ApiResponse(200, null, `${pct}% discount applied to ${prods.length} products`));
+    }
+
+    return next(new ApiError(400, 'Invalid bulk action provided'));
   } catch (error) {
     next(error);
   }

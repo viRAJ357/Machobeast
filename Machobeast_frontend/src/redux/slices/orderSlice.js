@@ -21,6 +21,37 @@ const getInitialOrders = () => {
   return [];
 };
 
+// Async Thunk: Admin analytics stats
+export const fetchAdminStatsThunk = createAsyncThunk(
+  'order/fetchAdminStats',
+  async (_, { rejectWithValue }) => {
+    try {
+      const response = await API.get('/orders/admin/stats');
+      const data = response?.data || response;
+      return data;
+    } catch (error) {
+      return rejectWithValue(error.message);
+    }
+  }
+);
+
+// Async Thunk: Admin update order status and tracking
+export const updateOrderStatusThunk = createAsyncThunk(
+  'order/updateOrderStatus',
+  async ({ id, orderStatus, courierPartner, trackingNumber }, { rejectWithValue }) => {
+    try {
+      const response = await API.patch(`/orders/${id}/status`, {
+        orderStatus,
+        courierPartner,
+        trackingNumber
+      });
+      return response?.data || response;
+    } catch (error) {
+      return rejectWithValue(error.message);
+    }
+  }
+);
+
 // Async Thunk: Fetch logged-in user's orders from the database
 export const fetchMyOrdersThunk = createAsyncThunk(
   'order/fetchMyOrders',
@@ -54,6 +85,10 @@ export const fetchMyOrdersThunk = createAsyncThunk(
         estimatedDelivery: o.deliveredAt
           ? new Date(o.deliveredAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
           : new Date(new Date(o.createdAt).getTime() + 3 * 24 * 60 * 60 * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }),
+        courierPartner: o.courierPartner || 'Blue Dart Express',
+        trackingNumber: o.trackingNumber || '',
+        shippedAt: o.shippedAt,
+        deliveredAt: o.deliveredAt,
         shippingAddress: o.shippingAddress,
         paymentMethod: o.paymentMethod,
         items: (o.orderItems || []).map((it) => ({
@@ -83,7 +118,10 @@ const initialState = {
   orders: getInitialOrders(),
   lastPlacedOrder: null,
   loading: false,
-  error: null
+  error: null,
+  adminStats: null,
+  adminStatsLoading: false,
+  adminStatsError: null
 };
 
 const orderSlice = createSlice({
@@ -147,6 +185,18 @@ const orderSlice = createSlice({
   },
   extraReducers: (builder) => {
     builder
+      .addCase(fetchAdminStatsThunk.pending, (state) => {
+        state.adminStatsLoading = true;
+        state.adminStatsError = null;
+      })
+      .addCase(fetchAdminStatsThunk.fulfilled, (state, action) => {
+        state.adminStatsLoading = false;
+        state.adminStats = action.payload;
+      })
+      .addCase(fetchAdminStatsThunk.rejected, (state, action) => {
+        state.adminStatsLoading = false;
+        state.adminStatsError = action.payload;
+      })
       .addCase(fetchMyOrdersThunk.pending, (state) => {
         state.loading = true;
         state.error = null;
