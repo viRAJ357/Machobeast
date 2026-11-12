@@ -1,8 +1,48 @@
+import mongoose from 'mongoose';
 import Razorpay from 'razorpay';
 import crypto from 'crypto';
 import { Order } from '../models/order.model.js';
 import { Cart } from '../models/cart.model.js';
+import { Product } from '../models/product.model.js';
 import { ENV } from '../config/env.js';
+
+// Helper to sanitize and link order items to products safely without BSON casting errors
+const formatOrderItems = async (items = []) => {
+  const formatted = [];
+  for (const item of items) {
+    const rawId = item.id || item._id || item.productId || '';
+    const isMongoId = mongoose.Types.ObjectId.isValid(rawId) && /^[0-9a-fA-F]{24}$/.test(String(rawId));
+    let productRef = isMongoId ? rawId : null;
+
+    // If ID is a string slug (e.g. 'dn-l-carnitine'), check if product exists in MongoDB by name or slug
+    if (!productRef && rawId) {
+      try {
+        const found = await Product.findOne({
+          $or: [
+            { name: item.name },
+            { id: rawId }
+          ]
+        }).select('_id');
+        if (found) {
+          productRef = found._id;
+        }
+      } catch (err) {
+        // Fallback gracefully
+      }
+    }
+
+    formatted.push({
+      product: productRef || null,
+      productId: String(rawId),
+      name: item.name || 'MachoBeast Product',
+      image: item.image || '',
+      price: Number(item.price) || 0,
+      quantity: Math.max(1, Number(item.quantity) || 1),
+      variant: item.variant || ''
+    });
+  }
+  return formatted;
+};
 
 // Lazy-initialized Razorpay instance
 const getRazorpayInstance = () => {
@@ -94,20 +134,15 @@ export const verifyRazorpayPayment = async (req, res, next) => {
     const customOrderId = `MB-${new Date().getFullYear()}-${Math.floor(10000 + Math.random() * 90000)}`;
 
     // Persist verified order into MongoDB Atlas
+    const orderItems = await formatOrderItems(items);
+
     const order = await Order.create({
       orderId: customOrderId,
       user: req.user?._id || null,
       guestEmail: guestEmail || (req.user ? req.user.email : 'guest@machobeast.com'),
-      orderItems: (items || []).map((item) => ({
-        product: item._id || null,
-        name: item.name,
-        image: item.image,
-        price: item.price,
-        quantity: item.quantity || 1,
-        variant: item.variant
-      })),
+      orderItems,
       shippingAddress,
-      paymentMethod: 'Razorpay',
+      paymentMethod: req.body.paymentMethod || 'Razorpay',
       paymentResult: {
         razorpayOrderId,
         razorpayPaymentId,
@@ -115,7 +150,9 @@ export const verifyRazorpayPayment = async (req, res, next) => {
         status: 'Captured',
         paidAt: new Date()
       },
-      totalAmount,
+      totalAmount: Number(totalAmount) || 0,
+      itemsPrice: Number(totalAmount) || 0,
+      shippingPrice: 0,
       isPaid: true,
       paidAt: new Date(),
       orderStatus: 'Confirmed'
@@ -145,24 +182,21 @@ export const createCodOrder = async (req, res, next) => {
 
     const customOrderId = `MB-${new Date().getFullYear()}-${Math.floor(10000 + Math.random() * 90000)}`;
 
+    const orderItems = await formatOrderItems(items);
+
     const order = await Order.create({
       orderId: customOrderId,
       user: req.user?._id || null,
       guestEmail: guestEmail || (req.user ? req.user.email : 'guest@machobeast.com'),
-      orderItems: (items || []).map((item) => ({
-        product: item._id || null,
-        name: item.name,
-        image: item.image,
-        price: item.price,
-        quantity: item.quantity || 1,
-        variant: item.variant
-      })),
+      orderItems,
       shippingAddress,
       paymentMethod: 'COD',
       paymentResult: {
         status: 'Pending'
       },
-      totalAmount,
+      totalAmount: Number(totalAmount) || 0,
+      itemsPrice: Number(totalAmount) || 0,
+      shippingPrice: 0,
       isPaid: false,
       orderStatus: 'Confirmed'
     });

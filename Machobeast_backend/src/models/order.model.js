@@ -1,32 +1,40 @@
 import mongoose from 'mongoose';
 
-const orderItemSchema = new mongoose.Schema({
-  product: {
-    type: mongoose.Schema.Types.ObjectId,
-    ref: 'Product'
+const orderItemSchema = new mongoose.Schema(
+  {
+    product: {
+      type: mongoose.Schema.Types.Mixed,
+      ref: 'Product',
+      required: false
+    },
+    productId: {
+      type: String,
+      required: false
+    },
+    name: {
+      type: String,
+      required: true
+    },
+    image: {
+      type: String,
+      required: true
+    },
+    price: {
+      type: Number,
+      required: true
+    },
+    quantity: {
+      type: Number,
+      required: true,
+      min: 1
+    },
+    variant: {
+      type: mongoose.Schema.Types.Mixed,
+      default: ''
+    }
   },
-  name: {
-    type: String,
-    required: true
-  },
-  image: {
-    type: String,
-    required: true
-  },
-  price: {
-    type: Number,
-    required: true
-  },
-  quantity: {
-    type: Number,
-    required: true,
-    min: 1
-  },
-  variant: {
-    weight: String,
-    flavor: String
-  }
-});
+  { _id: false }
+);
 
 const orderSchema = new mongoose.Schema(
   {
@@ -57,7 +65,6 @@ const orderSchema = new mongoose.Schema(
     paymentMethod: {
       type: String,
       required: true,
-      enum: ['Razorpay', 'COD', 'UPI', 'Credit/Debit Card', 'Net Banking'],
       default: 'Razorpay'
     },
     paymentResult: {
@@ -69,12 +76,12 @@ const orderSchema = new mongoose.Schema(
     },
     itemsPrice: {
       type: Number,
-      required: true,
+      required: false,
       default: 0.0
     },
     shippingPrice: {
       type: Number,
-      required: true,
+      required: false,
       default: 0.0
     },
     discountPrice: {

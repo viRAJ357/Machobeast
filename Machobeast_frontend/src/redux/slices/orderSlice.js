@@ -57,9 +57,12 @@ export const fetchMyOrdersThunk = createAsyncThunk(
         shippingAddress: o.shippingAddress,
         paymentMethod: o.paymentMethod,
         items: (o.orderItems || []).map((it) => ({
-          id: it.product || it._id,
+          id: it.productId || it.product || it._id,
           name: it.name,
-          variant: `${it.variant?.weight || ''}${it.variant?.flavor ? ', ' + it.variant.flavor : ''}`,
+          variant:
+            typeof it.variant === 'string'
+              ? it.variant
+              : `${it.variant?.weight || ''}${it.variant?.flavor ? ', ' + it.variant.flavor : ''}`,
           price: it.price,
           quantity: it.quantity,
           image: it.image

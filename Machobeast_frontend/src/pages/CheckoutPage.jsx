@@ -72,8 +72,9 @@ export const CheckoutPage = () => {
     };
 
     const itemsPayload = items.map((item) => ({
-      _id: item.id && !item.id.toString().startsWith('custom-') ? item.id : undefined,
+      _id: item.id && /^[0-9a-fA-F]{24}$/.test(String(item.id)) ? item.id : undefined,
       id: item.id,
+      productId: item.id,
       name: item.name,
       variant: item.variant,
       price: item.price,
@@ -137,6 +138,7 @@ export const CheckoutPage = () => {
               razorpayOrderId: razorpayResponse.razorpay_order_id,
               razorpayPaymentId: razorpayResponse.razorpay_payment_id,
               razorpaySignature: razorpayResponse.razorpay_signature,
+              paymentMethod: paymentMethod === 'upi' ? 'UPI' : 'Razorpay',
               items: itemsPayload,
               shippingAddress: shippingPayload,
               totalAmount: finalPayable,
@@ -150,7 +152,7 @@ export const CheckoutPage = () => {
             setOrderConfirmed({
               orderId: confirmedOrder.orderId || `MB-${new Date().getFullYear()}-${Math.floor(10000 + Math.random() * 90000)}`,
               paymentId: razorpayResponse.razorpay_payment_id,
-              paymentMethod: 'Razorpay Online (UPI/Card)',
+              paymentMethod: paymentMethod === 'upi' ? 'Razorpay Instant UPI' : 'Razorpay Online (Card/Netbanking)',
               estimatedDate: new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
             });
           } catch (verifyErr) {
@@ -161,7 +163,41 @@ export const CheckoutPage = () => {
         prefill: {
           name: address.fullName || user?.name || 'MachoBeast Athlete',
           email: user?.email || 'customer@machobeast.com',
-          contact: address.phone || '9876543210'
+          contact: address.phone || '9876543210',
+          method: paymentMethod === 'upi' ? 'upi' : paymentMethod === 'card' ? 'card' : undefined,
+          ...(paymentMethod === 'upi' && upiId && upiId.trim() ? { vpa: upiId.trim() } : {})
+        },
+        config: {
+          display: {
+            blocks: {
+              upi: {
+                name: 'Pay via UPI (Google Pay, PhonePe, Paytm, QR)',
+                instruments: [
+                  {
+                    method: 'upi'
+                  }
+                ]
+              },
+              other: {
+                name: 'Other Payment Methods',
+                instruments: [
+                  {
+                    method: 'card'
+                  },
+                  {
+                    method: 'netbanking'
+                  },
+                  {
+                    method: 'wallet'
+                  }
+                ]
+              }
+            },
+            sequence: paymentMethod === 'upi' ? ['block.upi', 'block.other'] : ['block.other', 'block.upi'],
+            preferences: {
+              show_default_blocks: true
+            }
+          }
         },
         theme: {
           color: '#f59e0b' // MachoBeast amber brand color
