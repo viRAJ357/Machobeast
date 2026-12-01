@@ -54,7 +54,7 @@ const loadStoredCategories = () => {
 // Async thunk to optionally fetch products from backend API
 export const fetchProductsThunk = createAsyncThunk(
   'products/fetchProducts',
-  async (_, { rejectWithValue }) => {
+  async (_, { getState, rejectWithValue }) => {
     try {
       const response = await API.get('/products');
       const list = Array.isArray(response)
@@ -62,6 +62,24 @@ export const fetchProductsThunk = createAsyncThunk(
         : Array.isArray(response?.data)
         ? response.data
         : [];
+
+      // Auto-sync any local-only products to backend if they were created in this browser
+      try {
+        const state = getState();
+        const currentItems = state?.products?.items || [];
+        if (list.length > 0 && currentItems.length > 0) {
+          const remoteIds = new Set(list.map((p) => p.id || p._id));
+          const unsynced = currentItems.filter((p) => p.id && !remoteIds.has(p.id) && !remoteIds.has(p._id));
+          for (const localItem of unsynced) {
+            if (localItem.name && (localItem.price || localItem.variants?.[0]?.price)) {
+              API.post('/products', localItem).catch(() => {});
+            }
+          }
+        }
+      } catch (syncErr) {
+        // Silent sync fallback
+      }
+
       return list;
     } catch (err) {
       return rejectWithValue(err.message);

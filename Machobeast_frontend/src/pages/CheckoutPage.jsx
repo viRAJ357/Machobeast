@@ -174,7 +174,8 @@ export const CheckoutPage = () => {
                 name: 'Pay via UPI (Google Pay, PhonePe, Paytm, QR)',
                 instruments: [
                   {
-                    method: 'upi'
+                    method: 'upi',
+                    flows: ['qr', 'collect', 'intent']
                   }
                 ]
               },

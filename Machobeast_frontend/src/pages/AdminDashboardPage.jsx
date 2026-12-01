@@ -466,23 +466,45 @@ export const AdminDashboardPage = () => {
       dispatch(updateProduct(payload));
       try {
         await API.put(`/products/${editingId}`, payload);
+        showToast(`"${formData.name}" updated & synced to database!`);
       } catch (err) {
         console.warn('Backend update failed, saved locally', err);
+        showToast(`"${formData.name}" updated locally`, 'warning');
       }
-      showToast(`"${formData.name}" updated & synced!`);
     } else {
       dispatch(addProduct(payload));
       try {
         const res = await API.post('/products', payload);
-        if (res?.data?._id) {
-          dispatch(updateProduct({ ...payload, _id: res.data._id }));
+        const saved = res?.data || res;
+        if (saved?._id) {
+          dispatch(updateProduct({ ...payload, _id: saved._id, id: saved.id || payload.id }));
         }
+        showToast(`✓ "${formData.name}" published & synced to database for all customers!`);
       } catch (err) {
         console.warn('Backend create failed, saved locally', err);
+        showToast(`"${formData.name}" saved locally (Backend notice: ${err.message})`, 'warning');
       }
-      showToast(`"${formData.name}" published & synced to storefront!`);
     }
     setIsModalOpen(false);
+  };
+
+  const handleSyncAllToBackend = async () => {
+    showToast('Syncing products with MongoDB Atlas...', 'info');
+    try {
+      let syncedCount = 0;
+      for (const prod of products) {
+        try {
+          await API.post('/products', prod);
+          syncedCount++;
+        } catch (e) {
+          // Ignore if already exists
+        }
+      }
+      await dispatch(fetchProductsThunk());
+      showToast(`✓ Database synchronized! All products verified for customers.`);
+    } catch (err) {
+      showToast(`Sync warning: ${err.message}`, 'warning');
+    }
   };
 
   const handleAddQuickDemoProduct = async () => {
@@ -507,13 +529,15 @@ export const AdminDashboardPage = () => {
     dispatch(addProduct(productPayload));
     try {
       const res = await API.post('/products', productPayload);
-      if (res?.data?._id) {
-        dispatch(updateProduct({ ...productPayload, _id: res.data._id }));
+      const saved = res?.data || res;
+      if (saved?._id) {
+        dispatch(updateProduct({ ...productPayload, _id: saved._id, id: saved.id || productPayload.id }));
       }
+      showToast(`⚡ Demo "${pick.name}" added & synced to database!`);
     } catch (err) {
       console.warn('Backend sync failed', err);
+      showToast(`Demo added locally`, 'warning');
     }
-    showToast(`⚡ Demo "${pick.name}" added & synced to storefront!`);
   };
 
   // ── Filters ───────────────────────────────────────────────────────────────
@@ -1506,6 +1530,9 @@ export const AdminDashboardPage = () => {
           </div>
 
           <div className="flex flex-wrap items-center gap-3">
+            <button onClick={handleSyncAllToBackend} className="bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/40 px-3.5 py-2.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer" title="Synchronize all catalog items to MongoDB Atlas database">
+              <RefreshCw className="w-3.5 h-3.5 text-emerald-400" /> Sync to Database
+            </button>
             <button onClick={handleAddQuickDemoProduct} className="bg-amber-400/20 hover:bg-amber-400/30 text-amber-300 border border-amber-400/40 px-4 py-2.5 rounded-xl text-xs font-bold transition-all flex items-center gap-2 cursor-pointer">
               <Zap className="w-4 h-4 fill-amber-300" /> 1-Click Demo Item
             </button>

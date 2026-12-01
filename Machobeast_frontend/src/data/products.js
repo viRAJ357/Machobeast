@@ -38,12 +38,14 @@ const IMAGES = {
   glutamine1: 'https://images.unsplash.com/photo-1584308666744-24d5c474f2ae?w=600',
   jointcare1: 'https://images.unsplash.com/photo-1607613009820-a29f7bb81c04?w=600',
   electrolytes1: 'https://images.unsplash.com/photo-1517963879433-6ad2b056d712?w=600',
+  on_rcb_whey: 'https://m.media-amazon.com/images/I/71Y32U7QyGL._SL1500_.jpg',
 };
 
 // ============================================================
-// BRAND DEFINITIONS (All 9 Major Brands from Catalogues)
+// BRAND DEFINITIONS (All Major Brands from Catalogues)
 // ============================================================
 export const brands = [
+  { id: 'optimum-nutrition', name: 'Optimum Nutrition', shortName: 'ON', logo: '🥇', tagline: 'The World’s #1 Whey Protein' },
   { id: 'divine-nutrition', name: 'Divine Nutrition', shortName: 'DN', logo: '🏋️', tagline: 'Engineered by Sahil Khan' },
   { id: 'maxures', name: 'Maxures Nutrition', shortName: 'Maxures', logo: '💪', tagline: 'Maximum Purity Healthcare' },
   { id: 'muscle-doctor', name: 'Muscle Doctor', shortName: 'MD', logo: '🔬', tagline: 'The Doctor of Bodybuilding' },
@@ -77,6 +79,30 @@ export const categories = [
 // FULL PRODUCT CATALOG WITH COMPREHENSIVE PRICING & VARIANTS
 // ============================================================
 export const allProducts = [
+
+  // ------------------------------------------------------------
+  // Optimum Nutrition (ON) Special RCB Edition
+  // ------------------------------------------------------------
+  {
+    id: 'on-rcb-gold-standard-whey-2lb',
+    brand: 'muscle-doctor',
+    name: 'Optimum Nutrition (ON) RCB Limited Edition Gold Standard 100% Whey Protein Powder Double Rich Chocolate, 2 lb, 907 g, for Muscle Support & Recovery, Vegetarian - Primary Source Whey Protein Isolate',
+    category: 'mass-gainer',
+    isVeg: true,
+    rating: 4.9,
+    numReviews: 125,
+    image: IMAGES.on_rcb_whey,
+    isBestseller: true,
+    isActive: true,
+    inStock: true,
+    stockQuantity: 50,
+    price: 5078,
+    mrp: 7800,
+    description: 'Optimum Nutrition (ON) RCB Limited Edition Gold Standard 100% Whey Protein Powder in Double Rich Chocolate flavour. Features 24g of high quality Whey Protein Isolate & Concentrate per serving with 5.5g of naturally occurring BCAAs. Official Royal Challengers Bangalore Special Edition packaging.',
+    variants: [
+      { weight: '2 lb (907 g)', flavor: 'Double Rich Chocolate', price: 5078, mrp: 7800, unitPrice: '₹508 / 100 g' }
+    ]
+  },
 
   // ------------------------------------------------------------
   // 1. DIVINE NUTRITION (DN Catalogue)
