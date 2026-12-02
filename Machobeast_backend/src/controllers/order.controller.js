@@ -1,219 +1,140 @@
 import mongoose from 'mongoose';
 import Razorpay from 'razorpay';
-import crypto from 'crypto';
+import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { Order } from '../models/order.model.js';
 import { Cart } from '../models/cart.model.js';
 import { Product } from '../models/product.model.js';
 import { ENV } from '../config/env.js';
+import { ApiError } from '../utils/apiError.js';
 
-// Helper to sanitize and link order items to products safely without BSON casting errors
-const formatOrderItems = async (items = []) => {
-  const formatted = [];
-  for (const item of items) {
-    const rawId = item.id || item._id || item.productId || '';
-    const isMongoId = mongoose.Types.ObjectId.isValid(rawId) && /^[0-9a-fA-F]{24}$/.test(String(rawId));
-    let productRef = isMongoId ? rawId : null;
+const orderIdPattern = /^order_[A-Za-z0-9]+$/;
+const paymentIdPattern = /^pay_[A-Za-z0-9]+$/;
+const mongoIdPattern = /^[0-9a-f]{24}$/i;
 
-    // If ID is a string slug (e.g. 'dn-l-carnitine'), check if product exists in MongoDB by name or slug
-    if (!productRef && rawId) {
-      try {
-        const found = await Product.findOne({
-          $or: [
-            { name: item.name },
-            { id: rawId }
-          ]
-        }).select('_id');
-        if (found) {
-          productRef = found._id;
-        }
-      } catch (err) {
-        // Fallback gracefully
-      }
-    }
+export function quoteCheckout(lines, speed) {
+  const items = lines.reduce((sum, {price, quantity}) => sum + Math.round(price * 100) * quantity, 0);
+  const shipping = speed === 'priority' && items <= 99900 ? 4900 : 0;
+  const discount = items > 199900 ? 20000 : 0;
+  const amount = items + shipping - discount;
+  if (!Number.isSafeInteger(amount) || amount < 100) throw new ApiError(400, 'Invalid checkout amount');
+  return { amount, itemsPrice: items / 100, shippingPrice: shipping / 100, discountPrice: discount / 100, totalAmount: amount / 100 };
+}
 
-    formatted.push({
-      product: productRef || null,
-      productId: String(rawId),
-      name: item.name || 'MachoBeast Product',
-      image: item.image || '',
-      price: Number(item.price) || 0,
-      quantity: Math.max(1, Number(item.quantity) || 1),
-      variant: item.variant || ''
-    });
+function validSignature(secret, data, signature) {
+  return !!secret && typeof signature === 'string' && /^[0-9a-f]{64}$/i.test(signature) &&
+    timingSafeEqual(createHmac('sha256', secret).update(data).digest(), Buffer.from(signature, 'hex'));
+}
+
+function getRazorpayInstance() {
+  if (!ENV.RAZORPAY_KEY_ID || !ENV.RAZORPAY_KEY_SECRET ||
+      (ENV.RAZORPAY_KEY_ID.startsWith('rzp_live_') && (process.env.RAZORPAY_LIVE_ENABLED !== 'true' || !process.env.RAZORPAY_WEBHOOK_SECRET))) {
+    throw new ApiError(503, 'Online payments are not enabled');
   }
-  return formatted;
-};
+  return new Razorpay({ key_id: ENV.RAZORPAY_KEY_ID, key_secret: ENV.RAZORPAY_KEY_SECRET });
+}
 
-// Lazy-initialized Razorpay instance
-const getRazorpayInstance = () => {
-  if (!ENV.RAZORPAY_KEY_ID || !ENV.RAZORPAY_KEY_SECRET) {
-    throw new Error('Razorpay API keys are not configured in environment variables.');
+async function buildCheckout(req) {
+  const { items, shippingAddress, deliverySpeed } = req.body;
+  if (!Array.isArray(items) || !items.length || items.length > 50 || !['express', 'priority'].includes(deliverySpeed)) {
+    throw new ApiError(400, 'Invalid checkout items or delivery speed');
   }
-  return new Razorpay({
-    key_id: ENV.RAZORPAY_KEY_ID,
-    key_secret: ENV.RAZORPAY_KEY_SECRET
+  const address = {};
+  for (const field of ['fullName', 'phone', 'address', 'city', 'state', 'pincode']) {
+    const value = shippingAddress?.[field];
+    if (typeof value !== 'string' || !value.trim() || value.trim().length > 300) throw new ApiError(400, 'Complete the shipping address');
+    address[field] = value.trim();
+  }
+  if (!/^\d{6}$/.test(address.pincode)) throw new ApiError(400, 'Enter a valid six-digit PIN code');
+  const ids = [...new Set(items.map((item) => item?.productId))];
+  if (ids.some(id => typeof id !== 'string' || !/^[A-Za-z0-9_-]{1,120}$/.test(id))) throw new ApiError(400, 'Invalid product identifier');
+  const mongoIds = ids.filter(id => mongoIdPattern.test(id)).map(id => new mongoose.Types.ObjectId(id));
+  const products = await Product.find({ isActive: true, inStock: true, $or: [{ _id: { $in: mongoIds } }, { id: { $in: ids } }] }).lean();
+  const counts = new Map();
+  const orderItems = items.map(({productId, variant, quantity}) => {
+    if (!Number.isSafeInteger(quantity) || quantity < 1 || quantity > 100) throw new ApiError(400, 'Invalid item quantity');
+    const matches = products.filter(p => String(p._id) === productId.toLowerCase() || p.id === productId);
+    if (matches.length !== 1) throw new ApiError(409, 'A product is no longer available. Refresh your cart.');
+    const product = matches[0];
+    const key = String(product._id);
+    counts.set(key, (counts.get(key) || 0) + quantity);
+    if (!Number.isFinite(product.stockQuantity) || counts.get(key) > product.stockQuantity) throw new ApiError(409, 'Not enough stock for ' + product.name);
+    const variants = product.variants || [];
+    const match = variants.filter(v => [v.weight, v.flavor].join(', ') === variant);
+    if (variants.length && (!match.length || match.some(v => v.price !== match[0].price))) throw new ApiError(409, 'A product variant changed. Refresh your cart.');
+    const price = match[0]?.price ?? product.price;
+    if (!Number.isSafeInteger(Math.round(price * 100)) || price <= 0) throw new ApiError(409, 'Product price unavailable');
+    return { product: product._id, productId: product.id || key, name: product.name, image: product.image, price, quantity, variant: match.length ? variant : '' };
   });
-};
+  const { amount, ...prices } = quoteCheckout(orderItems, deliverySpeed);
+  if (!Number.isSafeInteger(req.body.expectedAmount) || req.body.expectedAmount !== amount) throw new ApiError(409, 'Prices or delivery charges changed. Refresh your cart before paying.');
+  return { amount, order: { ...prices, orderId: 'MB-' + randomUUID(), user: req.user?._id || null,
+    guestEmail: req.user?.email || undefined, orderItems, shippingAddress: address } };
+}
 
-// @desc    Create Razorpay Order for client checkout
-// @route   POST /api/v1/orders/razorpay-order
-// @access  Public / Authenticated
 export const createRazorpayOrder = async (req, res, next) => {
   try {
-    const { amount } = req.body;
-
-    if (!amount || amount <= 0) {
-      return res.status(400).json({
-        success: false,
-        message: 'A valid order amount is required'
-      });
-    }
-
     const razorpay = getRazorpayInstance();
-
-    // Razorpay requires amount in paise (1 INR = 100 paise)
-    const options = {
-      amount: Math.round(Number(amount) * 100),
-      currency: 'INR',
-      receipt: `receipt_mb_${Date.now()}`
-    };
-
-    const razorpayOrder = await razorpay.orders.create(options);
-
-    res.status(200).json({
-      success: true,
-      data: {
-        order: razorpayOrder,
-        keyId: ENV.RAZORPAY_KEY_ID
-      }
-    });
-  } catch (error) {
-    next(error);
-  }
+    const { amount, order } = await buildCheckout(req);
+    const gateway = await razorpay.orders.create({ amount, currency: 'INR', receipt: order.orderId });
+    await Order.create({ ...order, paymentMethod: 'Razorpay', paymentResult: { razorpayOrderId: gateway.id, status: 'Pending' }, orderStatus: 'Pending', isPaid: false });
+    res.status(200).json({ success: true, data: { order: gateway, keyId: ENV.RAZORPAY_KEY_ID } });
+  } catch (error) { next(error); }
 };
 
-// @desc    Verify Razorpay payment signature & persist order in MongoDB
-// @route   POST /api/v1/orders/verify-payment
-// @access  Public / Authenticated
+async function reconcilePayment(order, paymentId) {
+  if (order.isPaid) {
+    if (order.paymentResult.razorpayPaymentId !== paymentId) throw new ApiError(409, 'Order already has a confirmed payment');
+    return order;
+  }
+  const payment = await getRazorpayInstance().payments.fetch(paymentId);
+  if (payment?.id !== paymentId || payment.order_id !== order.paymentResult.razorpayOrderId || payment.status !== 'captured' || payment.captured !== true || payment.currency !== 'INR' || payment.amount !== Math.round(order.totalAmount * 100)) {
+    throw new ApiError(409, 'Payment is not yet confirmed. Do not retry if money was deducted.');
+  }
+  const paidAt = new Date();
+  const updated = await Order.findOneAndUpdate({ _id: order._id, isPaid: false, orderStatus: 'Pending' }, { $set: {
+    isPaid: true, paidAt, orderStatus: 'Confirmed', paymentMethod: payment.method === 'upi' ? 'UPI' : 'Razorpay',
+    'paymentResult.razorpayPaymentId': paymentId, 'paymentResult.paidAt': paidAt, 'paymentResult.status': 'Captured'
+  } }, { new: true });
+  const confirmed = updated || await Order.findOne({ _id: order._id, isPaid: true, 'paymentResult.razorpayPaymentId': paymentId });
+  if (!confirmed) throw new ApiError(409, 'Order payment changed. Contact support.');
+  return confirmed;
+}
+
 export const verifyRazorpayPayment = async (req, res, next) => {
   try {
-    const {
-      razorpayOrderId,
-      razorpayPaymentId,
-      razorpaySignature,
-      items,
-      shippingAddress,
-      totalAmount,
-      guestEmail
-    } = req.body;
-
-    if (!razorpayOrderId || !razorpayPaymentId || !razorpaySignature) {
-      return res.status(400).json({
-        success: false,
-        message: 'Missing Razorpay verification parameters'
-      });
-    }
-
-    // Generate expected HMAC SHA256 signature
-    const body = `${razorpayOrderId}|${razorpayPaymentId}`;
-    const expectedSignature = crypto
-      .createHmac('sha256', ENV.RAZORPAY_KEY_SECRET)
-      .update(body.toString())
-      .digest('hex');
-
-    const isAuthentic = expectedSignature === razorpaySignature;
-
-    if (!isAuthentic) {
-      return res.status(400).json({
-        success: false,
-        message: 'Payment verification failed: Invalid transaction signature'
-      });
-    }
-
-    // Unique MachoBeast Order ID
-    const customOrderId = `MB-${new Date().getFullYear()}-${Math.floor(10000 + Math.random() * 90000)}`;
-
-    // Persist verified order into MongoDB Atlas
-    const orderItems = await formatOrderItems(items);
-
-    const order = await Order.create({
-      orderId: customOrderId,
-      user: req.user?._id || null,
-      guestEmail: guestEmail || (req.user ? req.user.email : 'guest@machobeast.com'),
-      orderItems,
-      shippingAddress,
-      paymentMethod: req.body.paymentMethod || 'Razorpay',
-      paymentResult: {
-        razorpayOrderId,
-        razorpayPaymentId,
-        razorpaySignature,
-        status: 'Captured',
-        paidAt: new Date()
-      },
-      totalAmount: Number(totalAmount) || 0,
-      itemsPrice: Number(totalAmount) || 0,
-      shippingPrice: 0,
-      isPaid: true,
-      paidAt: new Date(),
-      orderStatus: 'Confirmed'
-    });
-
-    // If user is authenticated, clear their persistent cart in MongoDB
-    if (req.user?._id) {
-      await Cart.findOneAndUpdate({ user: req.user._id }, { items: [] });
-    }
-
-    res.status(201).json({
-      success: true,
-      message: 'Payment verified and Order placed successfully!',
-      data: order
-    });
-  } catch (error) {
-    next(error);
-  }
+    getRazorpayInstance();
+    const { razorpayOrderId, razorpayPaymentId, razorpaySignature } = req.body;
+    if (typeof razorpayOrderId !== 'string' || typeof razorpayPaymentId !== 'string' || !orderIdPattern.test(razorpayOrderId) || !paymentIdPattern.test(razorpayPaymentId) ||
+        !validSignature(ENV.RAZORPAY_KEY_SECRET, razorpayOrderId + '|' + razorpayPaymentId, razorpaySignature)) throw new ApiError(400, 'Invalid payment verification details');
+    const order = await Order.findOne({ 'paymentResult.razorpayOrderId': razorpayOrderId, user: req.user?._id || null });
+    if (!order) throw new ApiError(404, 'Order not found');
+    const confirmed = await reconcilePayment(order, razorpayPaymentId);
+    res.status(200).json({ success: true, data: { orderId: confirmed.orderId, totalAmount: confirmed.totalAmount, paymentMethod: confirmed.paymentMethod, isPaid: true, orderStatus: confirmed.orderStatus } });
+  } catch (error) { next(error); }
 };
 
-// @desc    Create Cash on Delivery (COD) Order
-// @route   POST /api/v1/orders/cod
-// @access  Public / Authenticated
+export const razorpayWebhook = async (req, res, next) => {
+  try {
+    if (!Buffer.isBuffer(req.body) || !validSignature(process.env.RAZORPAY_WEBHOOK_SECRET, req.body, req.get('x-razorpay-signature'))) throw new ApiError(400, 'Invalid webhook signature');
+    const event = JSON.parse(req.body.toString('utf8'));
+    if (event.event === 'payment.captured') {
+      const payment = event.payload?.payment?.entity;
+      if (typeof payment?.order_id === 'string' && typeof payment?.id === 'string' && orderIdPattern.test(payment.order_id) && paymentIdPattern.test(payment.id)) {
+        const order = await Order.findOne({ 'paymentResult.razorpayOrderId': payment.order_id });
+        if (order) await reconcilePayment(order, payment.id);
+      }
+    }
+    res.sendStatus(200);
+  } catch (error) { next(error); }
+};
+
 export const createCodOrder = async (req, res, next) => {
   try {
-    const { items, shippingAddress, totalAmount, guestEmail } = req.body;
-
-    const customOrderId = `MB-${new Date().getFullYear()}-${Math.floor(10000 + Math.random() * 90000)}`;
-
-    const orderItems = await formatOrderItems(items);
-
-    const order = await Order.create({
-      orderId: customOrderId,
-      user: req.user?._id || null,
-      guestEmail: guestEmail || (req.user ? req.user.email : 'guest@machobeast.com'),
-      orderItems,
-      shippingAddress,
-      paymentMethod: 'COD',
-      paymentResult: {
-        status: 'Pending'
-      },
-      totalAmount: Number(totalAmount) || 0,
-      itemsPrice: Number(totalAmount) || 0,
-      shippingPrice: 0,
-      isPaid: false,
-      orderStatus: 'Confirmed'
-    });
-
-    // If user is authenticated, clear their persistent cart in MongoDB
-    if (req.user?._id) {
-      await Cart.findOneAndUpdate({ user: req.user._id }, { items: [] });
-    }
-
-    res.status(201).json({
-      success: true,
-      message: 'COD Order placed successfully!',
-      data: order
-    });
-  } catch (error) {
-    next(error);
-  }
+    const { order } = await buildCheckout(req);
+    const created = await Order.create({ ...order, paymentMethod: 'COD', paymentResult: { status: 'Pending' }, isPaid: false, orderStatus: 'Confirmed' });
+    if (req.user?._id) await Cart.findOneAndUpdate({ user: req.user._id }, { items: [] });
+    res.status(201).json({ success: true, data: created });
+  } catch (error) { next(error); }
 };
 
 // @desc    Get logged in user's personal orders
@@ -432,8 +353,6 @@ export const updateOrderStatusAndTracking = async (req, res, next) => {
       }
       if (orderStatus === 'Delivered') {
         if (!order.deliveredAt) order.deliveredAt = new Date();
-        order.isPaid = true;
-        if (!order.paidAt) order.paidAt = new Date();
       }
     }
 
