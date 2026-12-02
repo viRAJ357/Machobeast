@@ -2,7 +2,7 @@ import express from 'express';
 import cors from 'cors';
 import cookieParser from 'cookie-parser';
 import { ENV } from './config/env.js';
-import { connectDB } from './config/db.js';
+import { connectDB, pingDB } from './config/db.js';
 import passport from './config/passport.js';
 import authRoutes from './routes/auth.routes.js';
 import productRoutes from './routes/product.routes.js';
@@ -10,7 +10,10 @@ import orderRoutes from './routes/order.routes.js';
 import cartRoutes from './routes/cart.routes.js';
 import { notFound, errorHandler } from './middlewares/error.middleware.js';
 
+import { razorpayWebhook } from './controllers/order.controller.js';
+
 const app = express();
+app.post('/api/v1/orders/razorpay-webhook', express.raw({ type: 'application/json', limit: '256kb' }), razorpayWebhook);
 
 // Middleware configuration
 app.use(express.json({ limit: '10mb' }));
@@ -22,18 +25,8 @@ app.use(passport.initialize());
 app.use(
   cors({
     origin: (origin, callback) => {
-      // Allow requests with no origin (like mobile apps, curl, postman)
-      if (!origin) return callback(null, true);
-      // Allow localhost, custom CLIENT_URL, and any vercel preview/prod domain
-      if (
-        origin === ENV.CLIENT_URL ||
-        origin.includes('localhost') ||
-        origin.endsWith('.vercel.app') ||
-        origin.endsWith('.onrender.com')
-      ) {
-        return callback(null, true);
-      }
-      return callback(null, true); // Permissive for production deployment
+      const allowed = new Set(ENV.CLIENT_URL.split(',').map(url => url.trim().replace(/\/+$/, '')));
+      return callback(null, !origin || allowed.has(origin));
     },
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'],
@@ -47,6 +40,13 @@ app.get('/api/v1/health', (req, res) => {
     success: true,
     message: 'MachoBeast API is running'
   });
+});
+
+app.get('/api/v1/ready', async (req, res) => {
+  try {
+    const result = await pingDB();
+    res.status(result.status === 'connected' ? 200 : 503).json({ success: result.status === 'connected' });
+  } catch { res.status(503).json({ success: false }); }
 });
 
 // Mount Routes
