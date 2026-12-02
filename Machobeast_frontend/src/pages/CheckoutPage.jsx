@@ -43,8 +43,6 @@ export const CheckoutPage = () => {
 
   const [deliverySpeed, setDeliverySpeed] = useState('express'); // 'express' (free) or 'priority' (₹49)
   const [paymentMethod, setPaymentMethod] = useState('upi'); // 'upi', 'cod', 'card', 'netbanking'
-  const [upiId, setUpiId] = useState('');
-  const [cardDetails, setCardDetails] = useState({ number: '', name: user?.name || '', expiry: '', cvv: '' });
   
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [orderConfirmed, setOrderConfirmed] = useState(null);
@@ -71,33 +69,24 @@ export const CheckoutPage = () => {
       pincode: address.pincode,
     };
 
-    const itemsPayload = items.map((item) => ({
-      _id: item.id && /^[0-9a-fA-F]{24}$/.test(String(item.id)) ? item.id : undefined,
-      id: item.id,
-      productId: item.id,
-      name: item.name,
-      variant: item.variant,
-      price: item.price,
-      quantity: item.quantity,
-      image: item.image,
-    }));
+    const checkout = {
+      items: items.map((item) => ({ productId: String(item.id), variant: item.variant, quantity: Number(item.quantity) })),
+      shippingAddress: shippingPayload,
+      deliverySpeed,
+      expectedAmount: Math.round(finalPayable * 100)
+    };
 
     // Flow 1: Cash on Delivery
     if (paymentMethod === 'cod') {
       try {
-        const response = await API.post('/orders/cod', {
-          items: itemsPayload,
-          shippingAddress: shippingPayload,
-          totalAmount: finalPayable,
-          guestEmail: user?.email || 'customer@machobeast.com'
-        });
+        const response = await API.post('/orders/cod', checkout);
 
         const createdOrder = response.data || response;
         dispatch(placeOrder(createdOrder));
         dispatch(clearCart());
         setIsSubmitting(false);
         setOrderConfirmed({
-          orderId: createdOrder.orderId || `MB-${new Date().getFullYear()}-${Math.floor(10000 + Math.random() * 90000)}`,
+          orderId: createdOrder.orderId,
           paymentMethod: 'Cash on Delivery',
           estimatedDate: new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
         });
@@ -111,9 +100,8 @@ export const CheckoutPage = () => {
     // Flow 2: Live Razorpay Gateway (UPI, Cards, Netbanking)
     try {
       // 1. Create order on backend
-      const orderRes = await API.post('/orders/razorpay-order', {
-        amount: finalPayable
-      });
+      if (!window.Razorpay) throw new Error('Razorpay checkout could not load. Please try again.');
+      const orderRes = await API.post('/orders/razorpay-order', checkout);
 
       const orderData = orderRes.data || orderRes;
       const { order, keyId } = orderData;
@@ -137,12 +125,7 @@ export const CheckoutPage = () => {
             const verifyRes = await API.post('/orders/verify-payment', {
               razorpayOrderId: razorpayResponse.razorpay_order_id,
               razorpayPaymentId: razorpayResponse.razorpay_payment_id,
-              razorpaySignature: razorpayResponse.razorpay_signature,
-              paymentMethod: paymentMethod === 'upi' ? 'UPI' : 'Razorpay',
-              items: itemsPayload,
-              shippingAddress: shippingPayload,
-              totalAmount: finalPayable,
-              guestEmail: user?.email || 'customer@machobeast.com'
+              razorpaySignature: razorpayResponse.razorpay_signature
             });
 
             const confirmedOrder = verifyRes.data || verifyRes;
@@ -150,7 +133,7 @@ export const CheckoutPage = () => {
             dispatch(clearCart());
             setIsSubmitting(false);
             setOrderConfirmed({
-              orderId: confirmedOrder.orderId || `MB-${new Date().getFullYear()}-${Math.floor(10000 + Math.random() * 90000)}`,
+              orderId: confirmedOrder.orderId,
               paymentId: razorpayResponse.razorpay_payment_id,
               paymentMethod: paymentMethod === 'upi' ? 'Razorpay Instant UPI' : 'Razorpay Online (Card/Netbanking)',
               estimatedDate: new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
@@ -161,44 +144,9 @@ export const CheckoutPage = () => {
           }
         },
         prefill: {
-          name: address.fullName || user?.name || 'MachoBeast Athlete',
-          email: user?.email || 'customer@machobeast.com',
-          contact: address.phone || '9876543210',
-          method: paymentMethod === 'upi' ? 'upi' : paymentMethod === 'card' ? 'card' : undefined,
-          ...(paymentMethod === 'upi' && upiId && upiId.trim() ? { vpa: upiId.trim() } : {})
-        },
-        config: {
-          display: {
-            blocks: {
-              upi: {
-                name: 'Pay via UPI (Google Pay, PhonePe, Paytm, QR)',
-                instruments: [
-                  {
-                    method: 'upi',
-                    flows: ['qr', 'collect', 'intent']
-                  }
-                ]
-              },
-              other: {
-                name: 'Other Payment Methods',
-                instruments: [
-                  {
-                    method: 'card'
-                  },
-                  {
-                    method: 'netbanking'
-                  },
-                  {
-                    method: 'wallet'
-                  }
-                ]
-              }
-            },
-            sequence: paymentMethod === 'upi' ? ['block.upi', 'block.other'] : ['block.other', 'block.upi'],
-            preferences: {
-              show_default_blocks: true
-            }
-          }
+          name: address.fullName,
+          ...(user?.email ? { email: user.email } : {}),
+          contact: address.phone
         },
         theme: {
           color: '#f59e0b' // MachoBeast amber brand color
@@ -546,18 +494,7 @@ export const CheckoutPage = () => {
                       <span className="bg-emerald-100 text-emerald-800 text-[10px] font-extrabold px-2 py-0.5 rounded uppercase">Fastest</span>
                     </div>
 
-                    {paymentMethod === 'upi' && (
-                      <div className="mt-4 pt-4 border-t border-amber-200/60 pl-8 flex flex-col sm:flex-row gap-3 items-center">
-                        <input
-                          type="text"
-                          value={upiId}
-                          onChange={(e) => setUpiId(e.target.value)}
-                          placeholder="yourname@okhdfcbank"
-                          className="w-full sm:w-64 bg-white border border-gray-300 rounded-lg px-3 py-2 text-xs focus:ring-2 focus:ring-amber-500 focus:outline-none"
-                        />
-                        <span className="text-xs text-emerald-700 font-semibold">✓ Verified UPI Address</span>
-                      </div>
-                    )}
+
                   </div>
 
                   {/* Cash on Delivery Option */}
