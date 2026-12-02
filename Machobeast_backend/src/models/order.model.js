@@ -126,4 +126,7 @@ const orderSchema = new mongoose.Schema(
   }
 );
 
+orderSchema.index({ 'paymentResult.razorpayOrderId': 1 }, { unique: true, partialFilterExpression: { 'paymentResult.razorpayOrderId': { $type: 'string' } } });
+orderSchema.index({ 'paymentResult.razorpayPaymentId': 1 }, { unique: true, partialFilterExpression: { 'paymentResult.razorpayPaymentId': { $type: 'string' } } });
+
 export const Order = mongoose.model('Order', orderSchema);
