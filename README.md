@@ -70,9 +70,6 @@ npm run seed
 npm run dev
 ```
 
-Default Admin Credentials:
-- **Email**: `admin@machobeast.com`
-- **Password**: `Admin@12345`
 
 ### 2. Frontend Setup
 ```bash
