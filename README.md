@@ -90,3 +90,13 @@ Open [http://localhost:5173](http://localhost:5173) in your browser.
 - **Frontend**: React 18, Vite, Redux Toolkit, React Router v6, Tailwind CSS, Lucide Icons, Canvas Confetti
 - **Backend**: Node.js, Express.js, MongoDB Atlas, Mongoose ODM, JWT, Bcrypt
 - **Cloud Database**: MongoDB Atlas (M0 Free Tier / Multi-AZ)
+
+## Payment Test Mode preview
+
+The checkout readiness branch uses a branch-scoped Vercel Preview API URL pointing at the separate Render staging service. The staging database and Razorpay Test Mode credentials are isolated from production.
+
+- Preview: https://machobeast-git-checkout-live-readiness-viraj357s-projects.vercel.app/
+- API readiness: https://machobeast-1.onrender.com/api/v1/ready
+- Test catalog: search for **Checkout QA Sample**. Use only synthetic shipping details and Razorpay test payment methods. The fixture is not for sale.
+
+Do not use this preview for customer orders. A successful Test Mode order does not charge or settle real money.
