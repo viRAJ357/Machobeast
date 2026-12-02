@@ -65,7 +65,7 @@ const sendTokenResponse = (user, statusCode, res, message) => {
 // @access  Public
 export const registerUser = async (req, res, next) => {
   try {
-    const { name, email, password, phone, role } = req.body;
+    const { name, email, password, phone } = req.body;
 
     if (!name || !email || !password) {
       return next(new ApiError(400, 'Please provide name, email, and password'));
@@ -76,8 +76,8 @@ export const registerUser = async (req, res, next) => {
       return next(new ApiError(400, 'User with this email already exists'));
     }
 
-    // Role safety: default to 'user' unless admin explicitly registers
-    const userRole = role === 'admin' ? 'admin' : 'user';
+    // Public registration never grants administrator privileges.
+    const userRole = 'user';
 
     const user = await User.create({
       name,
