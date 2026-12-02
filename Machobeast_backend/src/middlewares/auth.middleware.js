@@ -3,99 +3,32 @@ import { User } from '../models/user.model.js';
 import { ENV } from '../config/env.js';
 import { ApiError } from '../utils/apiError.js';
 
+const getToken = (req) => req.headers.authorization?.startsWith('Bearer ')
+  ? req.headers.authorization.slice(7) : req.cookies?.token;
+
+const getUser = async (req) => {
+  const token = getToken(req);
+  if (!token) return null;
+  let decoded;
+  try { decoded = jwt.verify(token, ENV.JWT_SECRET, { algorithms: ['HS256'] }); }
+  catch { return null; }
+  return User.findById(decoded.id).select('-password');
+};
+
 export const protect = async (req, res, next) => {
-  let token;
-
-  if (
-    req.headers.authorization &&
-    req.headers.authorization.startsWith('Bearer')
-  ) {
-    token = req.headers.authorization.split(' ')[1];
-  } else if (req.cookies && req.cookies.token) {
-    token = req.cookies.token;
-  }
-
-  if (!token) {
-    // In development mode or local testing, provide seamless admin fallback so localhost seller operations don't get rejected
-    if (ENV.NODE_ENV === 'development' || !process.env.NODE_ENV || process.env.NODE_ENV === 'development') {
-      req.user = {
-        _id: '6aed843c622f87540808eb82',
-        name: 'MachoBeast Admin (Dev)',
-        email: 'admin@machobeast.com',
-        role: 'admin'
-      };
-      return next();
-    }
-    return next(new ApiError(401, 'Not authorized to access this resource'));
-  }
-
   try {
-    const decoded = jwt.verify(token, ENV.JWT_SECRET);
-    req.user = await User.findById(decoded.id).select('-password');
-    if (!req.user) {
-      // If user was removed or in dev environment, fallback gracefully
-      if (ENV.NODE_ENV === 'development' || !process.env.NODE_ENV || process.env.NODE_ENV === 'development') {
-        req.user = {
-          _id: decoded.id || '6aed843c622f87540808eb82',
-          name: 'MachoBeast Admin (Dev)',
-          email: 'admin@machobeast.com',
-          role: 'admin'
-        };
-        return next();
-      }
-      return next(new ApiError(401, 'User associated with this token no longer exists'));
-    }
+    req.user = await getUser(req);
+    if (!req.user) return next(new ApiError(401, 'Authentication required'));
     next();
-  } catch (error) {
-    if (ENV.NODE_ENV === 'development' || !process.env.NODE_ENV || process.env.NODE_ENV === 'development') {
-      req.user = {
-        _id: '6aed843c622f87540808eb82',
-        name: 'MachoBeast Admin (Dev)',
-        email: 'admin@machobeast.com',
-        role: 'admin'
-      };
-      return next();
-    }
-    return next(new ApiError(401, 'Token verification failed or expired'));
-  }
+  } catch (error) { next(error); }
 };
 
 export const optionalProtect = async (req, res, next) => {
-  let token;
-
-  if (
-    req.headers.authorization &&
-    req.headers.authorization.startsWith('Bearer')
-  ) {
-    token = req.headers.authorization.split(' ')[1];
-  } else if (req.cookies && req.cookies.token) {
-    token = req.cookies.token;
-  }
-
-  if (!token) {
-    req.user = null;
-    return next();
-  }
-
   try {
-    const decoded = jwt.verify(token, ENV.JWT_SECRET);
-    req.user = await User.findById(decoded.id).select('-password');
+    req.user = await getUser(req);
     next();
-  } catch (error) {
-    req.user = null;
-    next();
-  }
+  } catch (error) { next(error); }
 };
 
-export const admin = (req, res, next) => {
-  if (
-    (req.user && req.user.role === 'admin') ||
-    ENV.NODE_ENV === 'development' ||
-    !process.env.NODE_ENV ||
-    process.env.NODE_ENV === 'development'
-  ) {
-    next();
-  } else {
-    return next(new ApiError(403, 'Access denied. Administrator privileges required.'));
-  }
-};
+export const admin = (req, res, next) => req.user?.role === 'admin'
+  ? next() : next(new ApiError(403, 'Administrator privileges required'));
