@@ -4,7 +4,7 @@ dotenv.config();
 export const ENV = {
   PORT: process.env.PORT || 5000,
   NODE_ENV: process.env.NODE_ENV || 'development',
-  SERVER_URL: process.env.SERVER_URL || 'http://localhost:5000',
+  SERVER_URL: process.env.SERVER_URL || process.env.RENDER_EXTERNAL_URL || 'http://localhost:5000',
   MONGODB_URI: process.env.MONGODB_URI || 'mongodb://localhost:27017/machobeast',
   JWT_SECRET: process.env.JWT_SECRET || 'machobeast_super_secret_jwt_key_2026',
   JWT_EXPIRE: process.env.JWT_EXPIRE || '7d',

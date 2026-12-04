@@ -39,6 +39,9 @@ API.interceptors.response.use(
     if (error.response && error.response.status === 401) {
       localStorage.removeItem('machobeast_token');
       localStorage.removeItem('machobeast_user');
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new Event('machobeast:unauthorized'));
+      }
     }
 
     return Promise.reject(new Error(message));

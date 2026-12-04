@@ -45,6 +45,24 @@ export const updateDeliveryLocationThunk = createAsyncThunk(
   }
 );
 
+export const fetchMeThunk = createAsyncThunk(
+  'auth/fetchMe',
+  async (_, { rejectWithValue }) => {
+    try {
+      const token = localStorage.getItem('machobeast_token');
+      if (!token) return null;
+      const response = await API.get('/auth/me');
+      const userData = response?.data || response;
+      if (userData?._id) {
+        localStorage.setItem('machobeast_user', JSON.stringify(userData));
+      }
+      return userData;
+    } catch (error) {
+      return rejectWithValue(error.message);
+    }
+  }
+);
+
 export const loginUserThunk = createAsyncThunk(
   'auth/login',
   async (credentials, { dispatch, rejectWithValue }) => {
@@ -183,6 +201,13 @@ const authSlice = createSlice({
       .addCase(registerUserThunk.rejected, (state, action) => {
         state.loading = false;
         state.error = action.payload;
+      })
+      // Refresh current user from MongoDB (keeps manual role edits synced)
+      .addCase(fetchMeThunk.fulfilled, (state, action) => {
+        if (action.payload?._id) {
+          state.user = action.payload;
+          state.isAuthenticated = true;
+        }
       });
   }
 });

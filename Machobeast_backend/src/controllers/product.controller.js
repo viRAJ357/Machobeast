@@ -132,8 +132,9 @@ export const createProduct = async (req, res, next) => {
       return next(new ApiError(400, 'Missing required product fields'));
     }
 
-    const product = await Product.create({
-      id: req.body.id || `mb-prod-${Date.now()}`,
+    const productId = req.body.id || `mb-prod-${Date.now()}`;
+    const docPayload = {
+      id: productId,
       name,
       brand,
       category,
@@ -154,7 +155,16 @@ export const createProduct = async (req, res, next) => {
           unitPrice: `₹${Math.round(price / 10)} / 100 g`
         }
       ]
-    });
+    };
+
+    // Upsert by custom id when provided so concurrent syncs never insert duplicate products
+    const product = req.body.id
+      ? await Product.findOneAndUpdate(
+          { id: req.body.id },
+          { $set: docPayload },
+          { upsert: true, new: true, setDefaultsOnInsert: true }
+        )
+      : await Product.create(docPayload);
 
     return res.status(201).json(new ApiResponse(201, product, 'Product created successfully'));
   } catch (error) {
@@ -233,11 +243,18 @@ export const updateStockQuantity = async (req, res, next) => {
       return next(new ApiError(400, 'Provide stockQuantity or delta'));
     }
 
-    const product = await Product.findByIdAndUpdate(req.params.id, update, { new: true });
+    const rawId = req.params.id;
+    const isMongoId = mongoose.Types.ObjectId.isValid(rawId) && /^[0-9a-fA-F]{24}$/.test(String(rawId));
+    const product = isMongoId
+      ? await Product.findByIdAndUpdate(rawId, update, { new: true })
+      : await Product.findOneAndUpdate({ id: rawId }, update, { new: true });
     if (!product) return next(new ApiError(404, 'Product not found'));
 
-    // Auto-toggle inStock based on new quantity
-    if (product.stockQuantity <= 0 && product.inStock) {
+    if (product.stockQuantity < 0) {
+      product.stockQuantity = 0;
+      product.inStock = false;
+      await product.save();
+    } else if (product.stockQuantity === 0 && product.inStock) {
       product.inStock = false;
       await product.save();
     } else if (product.stockQuantity > 0 && !product.inStock) {

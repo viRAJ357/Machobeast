@@ -38,7 +38,7 @@ const IMAGES = {
   glutamine1: 'https://images.unsplash.com/photo-1584308666744-24d5c474f2ae?w=600',
   jointcare1: 'https://images.unsplash.com/photo-1607613009820-a29f7bb81c04?w=600',
   electrolytes1: 'https://images.unsplash.com/photo-1517963879433-6ad2b056d712?w=600',
-  on_rcb_whey: 'https://m.media-amazon.com/images/I/71Y32U7QyGL._SL1500_.jpg',
+  on_rcb_whey: 'https://m.media-amazon.com/images/I/41fi+1UIAqL.jpg',
 };
 
 // ============================================================

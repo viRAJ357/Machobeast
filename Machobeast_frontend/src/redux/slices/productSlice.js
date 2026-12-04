@@ -6,6 +6,21 @@ const STORAGE_KEY = 'machobeast_custom_products';
 const BRANDS_STORAGE_KEY = 'machobeast_custom_brands';
 const CATEGORIES_STORAGE_KEY = 'machobeast_custom_categories';
 
+// Deduplicate product arrays by stable identifier so React lists never receive duplicate keys
+const dedupeProducts = (list = []) => {
+  const seen = new Set();
+  const result = [];
+  for (const item of list) {
+    if (!item) continue;
+    const key = item.id || item._id;
+    if (!key) continue;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push({ ...item, id: item.id || item._id });
+  }
+  return result;
+};
+
 // Load stored items from localStorage
 const loadStoredProducts = () => {
   try {
@@ -13,16 +28,13 @@ const loadStoredProducts = () => {
     if (saved) {
       const parsed = JSON.parse(saved);
       if (Array.isArray(parsed) && parsed.length > 0) {
-        // Merge saved products with initial products to avoid duplicates
-        const savedIds = new Set(parsed.map((p) => p.id));
-        const nonDuplicateInitial = initialProducts.filter((p) => !savedIds.has(p.id));
-        return [...parsed, ...nonDuplicateInitial];
+        return dedupeProducts([...parsed, ...initialProducts]);
       }
     }
   } catch (err) {
     console.error('Failed to parse stored products:', err);
   }
-  return initialProducts;
+  return dedupeProducts(initialProducts);
 };
 
 const loadStoredBrands = () => {
@@ -51,36 +63,18 @@ const loadStoredCategories = () => {
   return initialCategories;
 };
 
-// Async thunk to optionally fetch products from backend API
+// Async thunk to fetch products from backend API
 export const fetchProductsThunk = createAsyncThunk(
   'products/fetchProducts',
-  async (_, { getState, rejectWithValue }) => {
+  async (_, { rejectWithValue }) => {
     try {
       const response = await API.get('/products');
-      const list = Array.isArray(response)
+      const rawList = Array.isArray(response)
         ? response
         : Array.isArray(response?.data)
         ? response.data
         : [];
-
-      // Auto-sync any local-only products to backend if they were created in this browser
-      try {
-        const state = getState();
-        const currentItems = state?.products?.items || [];
-        if (list.length > 0 && currentItems.length > 0) {
-          const remoteIds = new Set(list.map((p) => p.id || p._id));
-          const unsynced = currentItems.filter((p) => p.id && !remoteIds.has(p.id) && !remoteIds.has(p._id));
-          for (const localItem of unsynced) {
-            if (localItem.name && (localItem.price || localItem.variants?.[0]?.price)) {
-              API.post('/products', localItem).catch(() => {});
-            }
-          }
-        }
-      } catch (syncErr) {
-        // Silent sync fallback
-      }
-
-      return list;
+      return dedupeProducts(rawList);
     } catch (err) {
       return rejectWithValue(err.message);
     }
@@ -161,15 +155,16 @@ const productSlice = createSlice({
   reducers: {
     // Admin Add Product
     addProduct: (state, action) => {
+      const newId = action.payload.id || `custom-${Date.now()}`;
       const newProduct = {
         ...action.payload,
-        id: action.payload.id || `custom-${Date.now()}`,
+        id: newId,
         rating: action.payload.rating || 5.0,
         numReviews: action.payload.numReviews || 1,
         createdAt: new Date().toISOString()
       };
-      // Prepend to catalog so it appears immediately at the top
-      state.items.unshift(newProduct);
+      // Replace existing if same id, otherwise prepend
+      state.items = dedupeProducts([newProduct, ...state.items]);
       saveProductsToStorage(state.items);
     },
 
@@ -289,13 +284,10 @@ const productSlice = createSlice({
     builder
       .addCase(fetchProductsThunk.fulfilled, (state, action) => {
         if (action.payload && action.payload.length > 0) {
-          const formatted = action.payload.map((p) => ({
-            ...p,
-            id: p.id || p._id
-          }));
+          const formatted = dedupeProducts(action.payload);
           const remoteIds = new Set(formatted.map((p) => p.id));
           const localOnly = state.items.filter((p) => !remoteIds.has(p.id));
-          state.items = [...formatted, ...localOnly];
+          state.items = dedupeProducts([...formatted, ...localOnly]);
 
           // Dynamically detect any new categories from loaded backend products
           let addedNewCategory = false;

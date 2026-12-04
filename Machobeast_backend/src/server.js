@@ -12,6 +12,9 @@ import { notFound, errorHandler } from './middlewares/error.middleware.js';
 
 const app = express();
 
+// Trust reverse proxy headers (Render / Vercel / Nginx) so secure cookies & OAuth HTTPS work in production
+app.set('trust proxy', 1);
+
 // Middleware configuration
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true, limit: '10mb' }));

@@ -5,6 +5,8 @@ import {
   createCodOrder,
   getAllOrders,
   getMyOrders,
+  trackOrder,
+  cancelMyOrder,
   getAdminDashboardStats,
   updateOrderStatusAndTracking
 } from '../controllers/order.controller.js';
@@ -17,8 +19,12 @@ router.post('/razorpay-order', optionalProtect, createRazorpayOrder);
 router.post('/verify-payment', optionalProtect, verifyRazorpayPayment);
 router.post('/cod', optionalProtect, createCodOrder);
 
-// Authenticated user order history
+// Public order & AWB tracking lookup
+router.get('/track/:orderId', trackOrder);
+
+// Authenticated user order history & cancellation
 router.get('/my-orders', protect, getMyOrders);
+router.patch('/:id/cancel', protect, cancelMyOrder);
 
 // Admin-only routes
 router.get('/admin/stats', protect, admin, getAdminDashboardStats);

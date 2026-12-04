@@ -5,15 +5,6 @@ import { User } from '../models/user.model.js';
 import { ENV } from '../config/env.js';
 import { allProducts } from '../../../Machobeast_frontend/src/data/products.js';
 
-const ADMIN_EMAILS = [
-  'admin@machobeast.com',
-  'atul@gmail.com',
-  'atulkumar.coderguy@gmail.com',
-  'atkrr.04@gmail.com',
-  'thui.atrajak@gmail.com',
-  'atulatcenturionuniversity2026@gmail.com'
-];
-
 const seedDatabase = async () => {
   console.log('\n======================================================');
   console.log('       MachoBeast Production Database Seeder          ');
@@ -22,26 +13,21 @@ const seedDatabase = async () => {
   try {
     await connectDB();
 
-    // 1. Seed & Elevate Admin Accounts
-    console.log('[1/2] Seeding and Elevating Admin Accounts...');
-    for (const email of ADMIN_EMAILS) {
-      let user = await User.findOne({ email });
-      if (!user) {
-        if (email === 'admin@machobeast.com') {
-          user = await User.create({
-            name: 'MachoBeast Official Admin',
-            email,
-            password: 'Admin@12345',
-            role: 'admin',
-            phone: '9876543210'
-          });
-          console.log(`[Success] Created Admin Account: ${email} (Password: Admin@12345)`);
-        }
-      } else {
-        user.role = 'admin';
-        await user.save();
-        console.log(`[Success] Granted role=admin to existing user: ${email}`);
-      }
+    // 1. Seed Default Admin Account only if missing (never override existing user roles)
+    console.log('[1/2] Checking Default Admin Account...');
+    const adminEmail = 'admin@machobeast.com';
+    const existingAdmin = await User.findOne({ email: adminEmail });
+    if (!existingAdmin) {
+      await User.create({
+        name: 'MachoBeast Official Admin',
+        email: adminEmail,
+        password: 'Admin@12345',
+        role: 'admin',
+        phone: '9876543210'
+      });
+      console.log(`[Success] Created Admin Account: ${adminEmail}`);
+    } else {
+      console.log(`[Info] Existing user roles preserved untouched.`);
     }
 
     // 2. Seed Full Master Catalog (50 Products including ON RCB Limited Edition)

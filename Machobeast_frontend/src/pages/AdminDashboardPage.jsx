@@ -171,7 +171,8 @@ export const AdminDashboardPage = () => {
   const dispatch = useDispatch();
   const fileInputRef = useRef(null);
   const { items: products, brands, categories } = useSelector((state) => state.products);
-  const { adminStats, adminStatsLoading } = useSelector((state) => state.order);
+  const { adminStats, adminStatsLoading, adminStatsError } = useSelector((state) => state.order);
+  const { user } = useSelector((state) => state.auth || {});
 
   const [activeTab, setActiveTab] = useState('overview');
   const [notification, setNotification] = useState(null);
@@ -179,6 +180,7 @@ export const AdminDashboardPage = () => {
   // ── Tab 2: Orders State ───────────────────────────────────────────────────
   const [allOrders, setAllOrders] = useState([]);
   const [ordersLoading, setOrdersLoading] = useState(false);
+  const [ordersError, setOrdersError] = useState(null);
   const [orderPipelineTab, setOrderPipelineTab] = useState('all');
   const [trackingModalOrder, setTrackingModalOrder] = useState(null);
   const [trackingForm, setTrackingForm] = useState({ courierPartner: 'Blue Dart Express', trackingNumber: '', markShipped: true });
@@ -225,12 +227,13 @@ export const AdminDashboardPage = () => {
   // ── Load Orders ───────────────────────────────────────────────────────────
   const fetchOrders = async () => {
     setOrdersLoading(true);
+    setOrdersError(null);
     try {
       const res = await API.get('/orders');
       const list = Array.isArray(res) ? res : Array.isArray(res?.data) ? res.data : [];
       setAllOrders(list);
     } catch (err) {
-      console.error(err);
+      setOrdersError(err.message || 'Failed to load orders');
     } finally {
       setOrdersLoading(false);
     }
@@ -1568,6 +1571,22 @@ export const AdminDashboardPage = () => {
 
       {/* Tab Panels */}
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
+        {(ordersError || adminStatsError) && (
+          <div className="mb-6 bg-red-50 border border-red-200 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-red-800">
+            <div className="flex items-start gap-2.5">
+              <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+              <div>
+                <p className="font-bold">Admin API rejected request: {ordersError || adminStatsError}</p>
+                <p className="text-red-700/90 mt-0.5">
+                  Signed in as <strong>{user?.email || 'current account'}</strong> (MongoDB role is verified server-side). Make sure this user has <code className="bg-red-100 px-1 rounded font-mono">role: "admin"</code> in MongoDB Atlas, or sign in with an admin account.
+                </p>
+              </div>
+            </div>
+            <Link to="/login" className="bg-black text-amber-400 font-bold px-3.5 py-2 rounded-lg text-xs shrink-0 w-fit">
+              Switch Account
+            </Link>
+          </div>
+        )}
         {activeTab === 'overview' && renderOverview()}
         {activeTab === 'orders' && renderOrders()}
         {activeTab === 'inventory' && renderInventory()}

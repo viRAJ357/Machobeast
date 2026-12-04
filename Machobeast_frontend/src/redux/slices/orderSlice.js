@@ -21,6 +21,58 @@ const getInitialOrders = () => {
   return [];
 };
 
+const getTrackingStep = (status) => {
+  if (status === 'Delivered') return 3;
+  if (status === 'Shipped') return 2;
+  if (status === 'Processing') return 1;
+  return 0; // Confirmed / Pending / Cancelled
+};
+
+const formatDateShort = (dateInput) => {
+  if (!dateInput) return '';
+  return new Date(dateInput).toLocaleDateString('en-GB', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric'
+  });
+};
+
+export const normalizeOrder = (o = {}) => {
+  const status = o.orderStatus || o.status || 'Confirmed';
+  const createdTime = o.createdAt ? new Date(o.createdAt).getTime() : Date.now();
+  const rawItems = o.orderItems || o.items || [];
+
+  return {
+    _id: o._id,
+    orderId: o.orderId || `MB-${new Date().getFullYear()}-${Math.floor(10000 + Math.random() * 90000)}`,
+    date: formatDateShort(o.createdAt || new Date()),
+    totalAmount: Number(o.totalAmount) || 0,
+    status,
+    trackingStep: getTrackingStep(status),
+    estimatedDelivery: o.deliveredAt
+      ? formatDateShort(o.deliveredAt)
+      : formatDateShort(createdTime + 3 * 24 * 60 * 60 * 1000),
+    courierPartner: o.courierPartner || 'Blue Dart Express',
+    trackingNumber: o.trackingNumber || '',
+    shippedAt: o.shippedAt || null,
+    deliveredAt: o.deliveredAt || null,
+    shippingAddress: o.shippingAddress || {},
+    paymentMethod: o.paymentMethod || 'Razorpay',
+    isPaid: !!o.isPaid,
+    items: rawItems.map((it) => ({
+      id: it.productId || it.product || it._id || it.id,
+      name: it.name,
+      variant:
+        typeof it.variant === 'string'
+          ? it.variant
+          : `${it.variant?.weight || ''}${it.variant?.flavor ? ', ' + it.variant.flavor : ''}`,
+      price: Number(it.price) || 0,
+      quantity: Number(it.quantity) || 1,
+      image: it.image
+    }))
+  };
+};
+
 // Async Thunk: Admin analytics stats
 export const fetchAdminStatsThunk = createAsyncThunk(
   'order/fetchAdminStats',
@@ -61,49 +113,13 @@ export const fetchMyOrdersThunk = createAsyncThunk(
       if (!token) return [];
 
       const response = await API.get('/orders/my-orders');
-      const orders = response.data || response || [];
+      const orders = Array.isArray(response?.data)
+        ? response.data
+        : Array.isArray(response)
+        ? response
+        : [];
 
-      // Normalize orders for frontend display
-      const formatted = orders.map((o) => ({
-        _id: o._id,
-        orderId: o.orderId,
-        date: new Date(o.createdAt).toLocaleDateString('en-GB', {
-          day: 'numeric',
-          month: 'short',
-          year: 'numeric'
-        }),
-        totalAmount: o.totalAmount,
-        status: o.orderStatus || 'Confirmed',
-        trackingStep:
-          o.orderStatus === 'Delivered'
-            ? 3
-            : o.orderStatus === 'Shipped'
-            ? 2
-            : o.orderStatus === 'Processing'
-            ? 1
-            : 0,
-        estimatedDelivery: o.deliveredAt
-          ? new Date(o.deliveredAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
-          : new Date(new Date(o.createdAt).getTime() + 3 * 24 * 60 * 60 * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }),
-        courierPartner: o.courierPartner || 'Blue Dart Express',
-        trackingNumber: o.trackingNumber || '',
-        shippedAt: o.shippedAt,
-        deliveredAt: o.deliveredAt,
-        shippingAddress: o.shippingAddress,
-        paymentMethod: o.paymentMethod,
-        items: (o.orderItems || []).map((it) => ({
-          id: it.productId || it.product || it._id,
-          name: it.name,
-          variant:
-            typeof it.variant === 'string'
-              ? it.variant
-              : `${it.variant?.weight || ''}${it.variant?.flavor ? ', ' + it.variant.flavor : ''}`,
-          price: it.price,
-          quantity: it.quantity,
-          image: it.image
-        }))
-      }));
-
+      const formatted = orders.map(normalizeOrder);
       const key = getOrdersStorageKey();
       localStorage.setItem(key, JSON.stringify(formatted));
 
@@ -114,8 +130,41 @@ export const fetchMyOrdersThunk = createAsyncThunk(
   }
 );
 
+// Async Thunk: Publicly track any order by Order ID or Tracking AWB
+export const trackOrderThunk = createAsyncThunk(
+  'order/trackOrder',
+  async (query, { rejectWithValue }) => {
+    try {
+      const clean = String(query || '').trim().replace(/^#/, '');
+      if (!clean) throw new Error('Enter an Order ID or Tracking AWB number');
+      const response = await API.get(`/orders/track/${encodeURIComponent(clean)}`);
+      const raw = response?.data || response;
+      return normalizeOrder(raw);
+    } catch (error) {
+      return rejectWithValue(error.message);
+    }
+  }
+);
+
+// Async Thunk: Cancel customer order in MongoDB & sync state
+export const cancelOrderThunk = createAsyncThunk(
+  'order/cancelOrderThunk',
+  async (orderId, { rejectWithValue }) => {
+    try {
+      const response = await API.patch(`/orders/${encodeURIComponent(orderId)}/cancel`);
+      const raw = response?.data || response;
+      return raw?.orderId ? normalizeOrder(raw) : { orderId, status: 'Cancelled', trackingStep: 0 };
+    } catch (error) {
+      return rejectWithValue(error.message);
+    }
+  }
+);
+
 const initialState = {
   orders: getInitialOrders(),
+  trackedOrder: null,
+  trackingLoading: false,
+  trackingError: null,
   lastPlacedOrder: null,
   loading: false,
   error: null,
@@ -129,23 +178,8 @@ const orderSlice = createSlice({
   initialState,
   reducers: {
     placeOrder: (state, action) => {
-      const payload = action.payload || {};
-      const newOrder = {
-        _id: payload._id,
-        orderId: payload.orderId || `MB-${new Date().getFullYear()}-${Math.floor(10000 + Math.random() * 90000)}`,
-        date: payload.createdAt
-          ? new Date(payload.createdAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
-          : new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }),
-        status: payload.orderStatus || 'Confirmed',
-        trackingStep: 1,
-        totalAmount: payload.totalAmount || 0,
-        shippingAddress: payload.shippingAddress || {},
-        paymentMethod: payload.paymentMethod || 'Razorpay',
-        items: payload.items || payload.orderItems || [],
-        estimatedDelivery: new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
-      };
-
-      state.orders.unshift(newOrder);
+      const newOrder = normalizeOrder(action.payload || {});
+      state.orders = [newOrder, ...state.orders.filter((o) => o.orderId !== newOrder.orderId)];
       state.lastPlacedOrder = newOrder;
 
       try {
@@ -169,11 +203,16 @@ const orderSlice = createSlice({
         }
       }
     },
+    clearTrackedOrder: (state) => {
+      state.trackedOrder = null;
+      state.trackingError = null;
+    },
     clearLastPlacedOrder: (state) => {
       state.lastPlacedOrder = null;
     },
     clearOrders: (state) => {
       state.orders = [];
+      state.trackedOrder = null;
       state.lastPlacedOrder = null;
       try {
         const key = getOrdersStorageKey();
@@ -208,9 +247,46 @@ const orderSlice = createSlice({
       .addCase(fetchMyOrdersThunk.rejected, (state, action) => {
         state.loading = false;
         state.error = action.payload;
+      })
+      .addCase(trackOrderThunk.pending, (state) => {
+        state.trackingLoading = true;
+        state.trackingError = null;
+      })
+      .addCase(trackOrderThunk.fulfilled, (state, action) => {
+        state.trackingLoading = false;
+        state.trackedOrder = action.payload;
+      })
+      .addCase(trackOrderThunk.rejected, (state, action) => {
+        state.trackingLoading = false;
+        state.trackedOrder = null;
+        state.trackingError = action.payload;
+      })
+      .addCase(cancelOrderThunk.fulfilled, (state, action) => {
+        const updated = action.payload;
+        const target = state.orders.find((o) => o.orderId === updated.orderId);
+        if (target) {
+          target.status = 'Cancelled';
+          target.trackingStep = 0;
+        }
+        if (state.trackedOrder && state.trackedOrder.orderId === updated.orderId) {
+          state.trackedOrder.status = 'Cancelled';
+          state.trackedOrder.trackingStep = 0;
+        }
+        try {
+          const key = getOrdersStorageKey();
+          localStorage.setItem(key, JSON.stringify(state.orders));
+        } catch (e) {
+          console.error(e);
+        }
       });
   }
 });
 
-export const { placeOrder, cancelOrder, clearLastPlacedOrder, clearOrders } = orderSlice.actions;
+export const {
+  placeOrder,
+  cancelOrder,
+  clearTrackedOrder,
+  clearLastPlacedOrder,
+  clearOrders
+} = orderSlice.actions;
 export default orderSlice.reducer;

@@ -238,6 +238,111 @@ export const getMyOrders = async (req, res, next) => {
   }
 };
 
+// @desc    Track an order publicly by Order ID (e.g. MB-2026-62589) or AWB trackingNumber
+// @route   GET /api/v1/orders/track/:orderId
+// @access  Public
+export const trackOrder = async (req, res, next) => {
+  try {
+    const rawQuery = decodeURIComponent(String(req.params.orderId || ''))
+      .trim()
+      .replace(/^#/, '');
+
+    if (!rawQuery) {
+      return res.status(400).json({ success: false, message: 'Please provide an Order ID or Tracking AWB number.' });
+    }
+
+    const escaped = rawQuery.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const regex = new RegExp(`^${escaped}$`, 'i');
+
+    const order = await Order.findOne({
+      $or: [
+        { orderId: regex },
+        { trackingNumber: regex }
+      ]
+    });
+
+    if (!order) {
+      return res.status(404).json({
+        success: false,
+        message: `No order found matching "${rawQuery}". Check your Order ID (e.g. MB-2026-XXXXX) or AWB number.`
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      data: {
+        _id: order._id,
+        orderId: order.orderId,
+        createdAt: order.createdAt,
+        orderStatus: order.orderStatus || 'Confirmed',
+        courierPartner: order.courierPartner || 'Blue Dart Express',
+        trackingNumber: order.trackingNumber || '',
+        shippedAt: order.shippedAt,
+        deliveredAt: order.deliveredAt,
+        totalAmount: order.totalAmount,
+        paymentMethod: order.paymentMethod,
+        isPaid: order.isPaid,
+        shippingAddress: {
+          fullName: order.shippingAddress?.fullName || '',
+          city: order.shippingAddress?.city || '',
+          state: order.shippingAddress?.state || '',
+          pincode: order.shippingAddress?.pincode || ''
+        },
+        orderItems: order.orderItems || []
+      }
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// @desc    Cancel customer's own order (Confirmed / Processing only)
+// @route   PATCH /api/v1/orders/:id/cancel
+// @access  Protected
+export const cancelMyOrder = async (req, res, next) => {
+  try {
+    const rawId = req.params.id;
+    const isMongoId = mongoose.Types.ObjectId.isValid(rawId) && /^[0-9a-fA-F]{24}$/.test(String(rawId));
+    const order = isMongoId
+      ? await Order.findById(rawId)
+      : await Order.findOne({ orderId: rawId });
+
+    if (!order) {
+      return res.status(404).json({ success: false, message: 'Order not found' });
+    }
+
+    const ownsById = order.user && String(order.user) === String(req.user._id);
+    const ownsByEmail = order.guestEmail && req.user.email && order.guestEmail.toLowerCase() === req.user.email.toLowerCase();
+    const isAdminUser = req.user.role === 'admin';
+
+    if (!ownsById && !ownsByEmail && !isAdminUser) {
+      return res.status(403).json({ success: false, message: 'You are not authorized to cancel this order' });
+    }
+
+    if (order.orderStatus === 'Shipped' || order.orderStatus === 'Delivered') {
+      return res.status(400).json({
+        success: false,
+        message: `Cannot cancel order because it is already ${order.orderStatus}.`
+      });
+    }
+
+    if (order.orderStatus === 'Cancelled') {
+      return res.status(200).json({ success: true, data: order, message: 'Order is already cancelled' });
+    }
+
+    order.orderStatus = 'Cancelled';
+    await order.save();
+
+    return res.status(200).json({
+      success: true,
+      data: order,
+      message: `Order ${order.orderId} cancelled successfully`
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
 // @desc    Get all orders (Admin or current user)
 // @route   GET /api/v1/orders
 // @access  Public / Authenticated

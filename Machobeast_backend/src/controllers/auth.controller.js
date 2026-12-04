@@ -76,15 +76,13 @@ export const registerUser = async (req, res, next) => {
       return next(new ApiError(400, 'User with this email already exists'));
     }
 
-    // Role safety: default to 'user' unless admin explicitly registers
-    const userRole = role === 'admin' ? 'admin' : 'user';
-
+    // Always register new accounts as normal 'user' (admin roles are set manually in MongoDB)
     const user = await User.create({
       name,
       email: email.toLowerCase(),
       password,
       phone: phone || '',
-      role: userRole,
+      role: 'user',
       provider: 'local',
       avatar: `https://ui-avatars.com/api/?background=f59e0b&color=000&bold=true&name=${encodeURIComponent(name)}`
     });
