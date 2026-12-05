@@ -1,9 +1,21 @@
 import axios from 'axios';
 
+export const PRODUCTION_BACKEND_URL = 'https://machobeast-backend.onrender.com';
+
+export const getServerBaseUrl = () => {
+  const envUrl = import.meta.env.VITE_API_URL;
+  if (envUrl) {
+    return envUrl.replace(/\/api\/v1\/?$/, '').replace(/\/+$/, '');
+  }
+  return import.meta.env.PROD ? PRODUCTION_BACKEND_URL : 'http://localhost:5000';
+};
+
 const getBaseUrl = () => {
   const envUrl = import.meta.env.VITE_API_URL;
-  if (!envUrl) return '/api/v1';
-  return envUrl.endsWith('/api/v1') ? envUrl : `${envUrl.replace(/\/+$/, '')}/api/v1`;
+  if (envUrl) {
+    return envUrl.endsWith('/api/v1') ? envUrl : `${envUrl.replace(/\/+$/, '')}/api/v1`;
+  }
+  return import.meta.env.PROD ? `${PRODUCTION_BACKEND_URL}/api/v1` : '/api/v1';
 };
 
 const API = axios.create({

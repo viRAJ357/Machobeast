@@ -3,10 +3,9 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useDispatch, useSelector } from 'react-redux';
 import { Dumbbell, Lock, Mail, AlertCircle, ArrowRight } from 'lucide-react';
 import { loginUserThunk, clearAuthError } from '../redux/slices/authSlice';
+import { getServerBaseUrl } from '../services/api';
 
-const API_BASE = import.meta.env.VITE_API_URL
-  ? `${import.meta.env.VITE_API_URL.replace(/\/api\/v1\/?$/, '')}`
-  : 'http://localhost:5000';
+const API_BASE = getServerBaseUrl();
 
 export const LoginPage = () => {
   const navigate = useNavigate();
