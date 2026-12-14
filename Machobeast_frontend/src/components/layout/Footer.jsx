@@ -90,7 +90,8 @@ export const Footer = () => {
       <div className="bg-[#131921] py-8 px-4 text-center text-[11px] text-[#999999]">
         <div className="max-w-[1000px] mx-auto flex flex-wrap justify-center gap-x-4 gap-y-1 mb-2 font-medium">
           <Link to="/conditions" className="hover:underline">Conditions of Use & Sale</Link>
-          <Link to="/privacy" className="hover:underline">Privacy Notice</Link>
+          <a href="/privacy-policy.html" className="hover:underline">Privacy Notice</a>
+          <a href="/data-deletion.html" className="hover:underline">Data Deletion</a>
           <Link to="/ads" className="hover:underline">Interest-Based Ads</Link>
         </div>
         <p>© 1996-2026, MachoBeast.in, Inc. or its affiliates</p>

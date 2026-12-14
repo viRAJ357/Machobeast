@@ -68,7 +68,31 @@ export const loginUserThunk = createAsyncThunk(
   async (credentials, { dispatch, rejectWithValue }) => {
     try {
       const response = await API.post('/auth/login', credentials);
-      if (response.success) {
+      if (response.success && response.data?.token) {
+        localStorage.setItem('machobeast_token', response.data.token);
+        localStorage.setItem('machobeast_user', JSON.stringify(response.data.user));
+        dispatch(fetchUserCart());
+      }
+      return response.data;
+    } catch (error) {
+      if (error.data?.requiresVerification) {
+        return rejectWithValue({
+          message: error.message,
+          requiresVerification: true,
+          email: error.data.email
+        });
+      }
+      return rejectWithValue(error.message);
+    }
+  }
+);
+
+export const registerUserThunk = createAsyncThunk(
+  'auth/register',
+  async (userData, { dispatch, rejectWithValue }) => {
+    try {
+      const response = await API.post('/auth/register', userData);
+      if (response.success && response.data?.token) {
         localStorage.setItem('machobeast_token', response.data.token);
         localStorage.setItem('machobeast_user', JSON.stringify(response.data.user));
         dispatch(fetchUserCart());
@@ -80,17 +104,29 @@ export const loginUserThunk = createAsyncThunk(
   }
 );
 
-export const registerUserThunk = createAsyncThunk(
-  'auth/register',
-  async (userData, { dispatch, rejectWithValue }) => {
+export const verifyOtpThunk = createAsyncThunk(
+  'auth/verifyOtp',
+  async ({ email, otp }, { dispatch, rejectWithValue }) => {
     try {
-      const response = await API.post('/auth/register', userData);
-      if (response.success) {
+      const response = await API.post('/auth/verify-otp', { email, otp });
+      if (response.success && response.data?.token) {
         localStorage.setItem('machobeast_token', response.data.token);
         localStorage.setItem('machobeast_user', JSON.stringify(response.data.user));
         dispatch(fetchUserCart());
       }
       return response.data;
+    } catch (error) {
+      return rejectWithValue(error.message);
+    }
+  }
+);
+
+export const resendOtpThunk = createAsyncThunk(
+  'auth/resendOtp',
+  async ({ email }, { rejectWithValue }) => {
+    try {
+      const response = await API.post('/auth/resend-otp', { email });
+      return response.message || 'Verification OTP resent to your email.';
     } catch (error) {
       return rejectWithValue(error.message);
     }
@@ -131,6 +167,8 @@ const initialState = {
   user: storedUser,
   token: storedToken,
   isAuthenticated: !!storedToken,
+  pendingVerificationEmail: null,
+  otpMessage: null,
   loading: false,
   error: null
 };
@@ -143,10 +181,18 @@ const authSlice = createSlice({
       state.user = null;
       state.token = null;
       state.isAuthenticated = false;
+      state.pendingVerificationEmail = null;
+      state.otpMessage = null;
       state.loading = false;
       state.error = null;
     },
     clearAuthError: (state) => {
+      state.error = null;
+      state.otpMessage = null;
+    },
+    clearPendingVerification: (state) => {
+      state.pendingVerificationEmail = null;
+      state.otpMessage = null;
       state.error = null;
     },
     setUser: (state, action) => {
@@ -176,29 +222,74 @@ const authSlice = createSlice({
       .addCase(loginUserThunk.pending, (state) => {
         state.loading = true;
         state.error = null;
+        state.otpMessage = null;
       })
       .addCase(loginUserThunk.fulfilled, (state, action) => {
         state.loading = false;
         state.isAuthenticated = true;
+        state.pendingVerificationEmail = null;
         state.user = action.payload.user;
         state.token = action.payload.token;
       })
       .addCase(loginUserThunk.rejected, (state, action) => {
         state.loading = false;
-        state.error = action.payload;
+        if (action.payload && typeof action.payload === 'object' && action.payload.requiresVerification) {
+          state.pendingVerificationEmail = action.payload.email;
+          state.error = action.payload.message;
+        } else {
+          state.error = action.payload;
+        }
       })
       // Register
       .addCase(registerUserThunk.pending, (state) => {
         state.loading = true;
         state.error = null;
+        state.otpMessage = null;
       })
       .addCase(registerUserThunk.fulfilled, (state, action) => {
         state.loading = false;
+        if (action.payload?.requiresVerification) {
+          state.pendingVerificationEmail = action.payload.email;
+          state.isAuthenticated = false;
+          state.otpMessage = 'A 6-digit verification code has been sent to your email.';
+        } else if (action.payload?.token) {
+          state.isAuthenticated = true;
+          state.pendingVerificationEmail = null;
+          state.user = action.payload.user;
+          state.token = action.payload.token;
+        }
+      })
+      .addCase(registerUserThunk.rejected, (state, action) => {
+        state.loading = false;
+        state.error = action.payload;
+      })
+      // Verify Email OTP
+      .addCase(verifyOtpThunk.pending, (state) => {
+        state.loading = true;
+        state.error = null;
+      })
+      .addCase(verifyOtpThunk.fulfilled, (state, action) => {
+        state.loading = false;
         state.isAuthenticated = true;
+        state.pendingVerificationEmail = null;
+        state.otpMessage = null;
         state.user = action.payload.user;
         state.token = action.payload.token;
       })
-      .addCase(registerUserThunk.rejected, (state, action) => {
+      .addCase(verifyOtpThunk.rejected, (state, action) => {
+        state.loading = false;
+        state.error = action.payload;
+      })
+      // Resend OTP
+      .addCase(resendOtpThunk.pending, (state) => {
+        state.loading = true;
+        state.error = null;
+      })
+      .addCase(resendOtpThunk.fulfilled, (state, action) => {
+        state.loading = false;
+        state.otpMessage = action.payload;
+      })
+      .addCase(resendOtpThunk.rejected, (state, action) => {
         state.loading = false;
         state.error = action.payload;
       })
@@ -212,5 +303,11 @@ const authSlice = createSlice({
   }
 });
 
-export const { clearAuth, clearAuthError, setUser, setDeliveryLocation } = authSlice.actions;
+export const {
+  clearAuth,
+  clearAuthError,
+  clearPendingVerification,
+  setUser,
+  setDeliveryLocation
+} = authSlice.actions;
 export default authSlice.reducer;

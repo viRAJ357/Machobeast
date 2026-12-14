@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useDispatch, useSelector } from 'react-redux';
-import { Dumbbell, Lock, Mail, AlertCircle, ArrowRight } from 'lucide-react';
+import { Dumbbell, Lock, Mail, AlertCircle, ArrowRight, ShieldCheck } from 'lucide-react';
 import { loginUserThunk, clearAuthError } from '../redux/slices/authSlice';
 import { getServerBaseUrl } from '../services/api';
+import { OtpVerificationCard } from '../components/auth/OtpVerificationCard';
 
 const API_BASE = getServerBaseUrl();
 
@@ -11,9 +12,9 @@ export const LoginPage = () => {
   const navigate = useNavigate();
   const dispatch = useDispatch();
   const [searchParams] = useSearchParams();
-  const { loading, error, isAuthenticated } = useSelector((state) => state.auth);
+  const { loading, error, isAuthenticated, pendingVerificationEmail } = useSelector((state) => state.auth);
 
-  const [formData, setFormData] = useState({ email: '', password: '' });
+  const [formData, setFormData] = useState({ email: '', password: '', website: '' });
 
   const oauthError = searchParams.get('error');
 
@@ -60,7 +61,7 @@ export const LoginPage = () => {
         </div>
 
         {/* Error Banner */}
-        {(error || oauthError) && (
+        {(error || oauthError) && !pendingVerificationEmail && (
           <div className="mb-6 bg-red-50 border border-red-200 text-red-700 text-xs rounded-lg p-3 flex items-center gap-2">
             <AlertCircle className="w-4 h-4 text-red-500 shrink-0" />
             <span>
@@ -72,7 +73,11 @@ export const LoginPage = () => {
           </div>
         )}
 
-        {/* ─── Social Login Buttons ──────────────────────────────────────── */}
+        {pendingVerificationEmail ? (
+          <OtpVerificationCard email={pendingVerificationEmail} />
+        ) : (
+          <>
+            {/* ─── Social Login Buttons ──────────────────────────────────────── */}
         <div className="flex flex-col gap-3 mb-6">
           {/* Google */}
           <button
@@ -111,6 +116,17 @@ export const LoginPage = () => {
 
         {/* ─── Email/Password Form ───────────────────────────────────────── */}
         <form onSubmit={handleSubmit} className="space-y-4">
+          {/* Hidden Honeypot for bots */}
+          <input
+            type="text"
+            name="website"
+            tabIndex={-1}
+            autoComplete="off"
+            value={formData.website}
+            onChange={handleChange}
+            className="hidden"
+            aria-hidden="true"
+          />
           <div>
             <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1">
               Email Address
@@ -157,7 +173,14 @@ export const LoginPage = () => {
           >
             {loading ? 'Signing In...' : 'Sign In'} <ArrowRight className="w-4 h-4" />
           </button>
+
+          <p className="text-[11px] text-gray-500 flex items-center justify-center gap-1.5 pt-1">
+            <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+            Protected by Email Verification &amp; Genuine IP Guard
+          </p>
         </form>
+          </>
+        )}
 
         <div className="mt-6 text-center border-t border-gray-100 pt-6">
           <p className="text-xs text-gray-600">

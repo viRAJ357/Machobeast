@@ -1,23 +1,25 @@
 import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useDispatch, useSelector } from 'react-redux';
-import { Dumbbell, Lock, Mail, User, Phone, AlertCircle, ArrowRight } from 'lucide-react';
+import { Dumbbell, Lock, Mail, User, Phone, AlertCircle, ArrowRight, ShieldCheck } from 'lucide-react';
 import { registerUserThunk, clearAuthError } from '../redux/slices/authSlice';
 import { getServerBaseUrl } from '../services/api';
+import { OtpVerificationCard } from '../components/auth/OtpVerificationCard';
 
 const API_BASE = getServerBaseUrl();
 
 export const RegisterPage = () => {
   const navigate = useNavigate();
   const dispatch = useDispatch();
-  const { loading, error, isAuthenticated } = useSelector((state) => state.auth);
+  const { loading, error, isAuthenticated, pendingVerificationEmail } = useSelector((state) => state.auth);
 
   const [formData, setFormData] = useState({
     name: '',
     email: '',
     phone: '',
     password: '',
-    confirmPassword: ''
+    confirmPassword: '',
+    website: '' // Bot honeypot field
   });
   const [validationErr, setValidationErr] = useState('');
 
@@ -48,7 +50,8 @@ export const RegisterPage = () => {
         name: formData.name,
         email: formData.email,
         phone: formData.phone,
-        password: formData.password
+        password: formData.password,
+        website: formData.website
       })
     );
   };
@@ -78,14 +81,18 @@ export const RegisterPage = () => {
         </div>
 
         {/* Error Banner */}
-        {(error || validationErr) && (
+        {(error || validationErr) && !pendingVerificationEmail && (
           <div className="mb-6 bg-red-50 border border-red-200 text-red-700 text-xs rounded-lg p-3 flex items-center gap-2">
             <AlertCircle className="w-4 h-4 text-red-500 shrink-0" />
             <span>{error || validationErr}</span>
           </div>
         )}
 
-        {/* ─── Social Sign-Up Buttons ────────────────────────────────────── */}
+        {pendingVerificationEmail ? (
+          <OtpVerificationCard email={pendingVerificationEmail} />
+        ) : (
+          <>
+            {/* ─── Social Sign-Up Buttons ────────────────────────────────────── */}
         <div className="flex flex-col gap-3 mb-6">
           {/* Google */}
           <button
@@ -124,6 +131,17 @@ export const RegisterPage = () => {
 
         {/* ─── Email/Password Form ───────────────────────────────────────── */}
         <form onSubmit={handleSubmit} className="space-y-4">
+          {/* Hidden Honeypot for automated bots */}
+          <input
+            type="text"
+            name="website"
+            tabIndex={-1}
+            autoComplete="off"
+            value={formData.website}
+            onChange={handleChange}
+            className="hidden"
+            aria-hidden="true"
+          />
           <div>
             <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1">
               Full Name
@@ -225,9 +243,16 @@ export const RegisterPage = () => {
             id="register-submit"
             className="w-full bg-black hover:bg-slate-900 text-amber-400 font-bold py-3 rounded-lg shadow-md transition-all flex items-center justify-center gap-2 text-sm uppercase tracking-wider disabled:opacity-50"
           >
-            {loading ? 'Registering...' : 'Register Account'} <ArrowRight className="w-4 h-4" />
+            {loading ? 'Sending Verification OTP...' : 'Register & Verify Email'} <ArrowRight className="w-4 h-4" />
           </button>
+
+          <p className="text-[11px] text-gray-500 flex items-center justify-center gap-1.5 pt-1">
+            <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+            Protected by Email OTP &amp; Genuine IP verification
+          </p>
         </form>
+          </>
+        )}
 
         <div className="mt-6 text-center border-t border-gray-100 pt-6">
           <p className="text-xs text-gray-600">
